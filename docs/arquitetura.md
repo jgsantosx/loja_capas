@@ -101,23 +101,29 @@ usuarios_lojas      usuario_id, loja_id
 sessoes             id, token_hash, usuario_id, loja_id(ativa), ip, user_agent, expira_em
 auditoria           id, empresa_id, usuario_id, entidade, entidade_id, acao, antes, depois, ip  (somente INSERT)
 
-── Aparelhos ─────────────────────────────────────────────── Fase 1 ⏳
-marcas_aparelho     id, nome
-modelos_aparelho    id, marca_aparelho_id, conector_id, nome, ano, ativo
-modelos_apelidos    modelo_id, apelido
-conectores          id, nome
+── Aparelhos ─────────────────────────────────────────────── Fase 1 ✅
+conectores          id, codigo(único), nome
+marcas_aparelho     id, empresa_id(vazio=catálogo padrão), codigo(só padrão), nome, nome_chave, ativo
+modelos_aparelho    id, empresa_id(vazio=padrão), marca_aparelho_id, conector_id, codigo(só padrão), nome,
+                    nome_chave, ano, ativo
+modelos_apelidos    id, modelo_id, empresa_id(vazio=padrão), apelido, apelido_chave
 
-── Produtos ──────────────────────────────────────────────── Fases 1–2 ⏳
-categorias          id, empresa_id, nome, pai_id(vazio=categoria; preenchido=tipo), exige_compatibilidade, usa_cor
-marcas              id, empresa_id, nome                     ← marca do ACESSÓRIO
-cores, materiais    id, empresa_id, nome
+── Cadastros ─────────────────────────────────────────────── Fase 1 ✅
+categorias          id, empresa_id, categoria_pai_id(vazio=categoria; preenchido=tipo), nome, nome_chave,
+                    exige_compatibilidade, usa_cor, ativo
+marcas              id, empresa_id, nome, nome_chave, ativo         ← marca do ACESSÓRIO
+cores               id, empresa_id, nome, nome_chave, hex, ativo
+materiais           id, empresa_id, nome, nome_chave, ativo
+fornecedores        id, empresa_id, razao_social, nome_fantasia, documento(CPF/CNPJ, opcional, único/empresa),
+                    telefone, whatsapp, email, cep, logradouro, numero, complemento, bairro, cidade, uf,
+                    observacoes, ativo
+
+── Produtos ──────────────────────────────────────────────── Fase 2 ⏳
 produtos            id, empresa_id, categoria_id(tipo), marca_id, material_id, nome, descricao, preco_padrao, ncm, ativo
 variacoes (SKU)     id, produto_id, sku(único/empresa), cor_id, preco_venda, ativo
 codigos_barras      id, variacao_id, codigo(único/empresa), tipo(FABRICANTE|INTERNO)
 compatibilidades    id, variacao_id, modelo_aparelho_id OU conector_id (exatamente um)
 produtos_fornecedores produto_id, fornecedor_id, principal(máx. 1 por produto)
-fornecedores        id, empresa_id, tipo_pessoa, documento, razao_social, nome_fantasia, telefone, whatsapp,
-                    email, endereço estruturado, observacoes, ativo
 
 ── Estoque ───────────────────────────────────────────────── Fase 3 ⏳
 estoques            loja_id + variacao_id, quantidade, minimo, maximo, custo_medio, ultimo_custo, localizacao
@@ -256,6 +262,20 @@ A matriz vive em `packages/shared/src/permissoes.ts`. O limite de desconto do ve
 - 2026-12-08 — TypeScript 6.0 em vez do 7: o compilador nativo (7.x) ainda não expõe a API usada
   pelo typescript-eslint e pelo drizzle-kit. Reavaliar quando o ecossistema suportar.
 - 2026-12-08 — Fase 0 concluída (ver seção 10).
+- 2026-12-08 — Catálogo de aparelhos em duas camadas: um catálogo padrão, mantido no código
+  (`apps/api/src/db/dados/catalogo-aparelhos.ts`) e sincronizado a cada migração, visível a todas as
+  empresas e só para leitura; e itens próprios de cada empresa (marcas, modelos, apelidos). Assim
+  um lançamento novo chega a todas as lojas numa atualização, sem impedir a loja de cadastrar
+  antes. Itens padrão têm `codigo` estável; nunca são apagados, só inativados se saírem da lista.
+- 2026-12-08 — Unicidade de nomes sem diferenciar maiúsculas, acentos e espaços: coluna gerada
+  `nome_chave = normalizar_texto(nome)` (função do banco com `unaccent`) e índices únicos parciais.
+  O código tem a mesma normalização (`normalizarChave`), com teste garantindo que as duas batem.
+- 2026-12-08 — Cadastros sem exclusão (renomear ou inativar), para não quebrar o histórico de
+  produtos e movimentações. Exceção: apelidos criados pela empresa podem ser removidos.
+- 2026-12-08 — Documento do fornecedor é opcional (há fornecedores informais); se informado, é
+  CPF ou CNPJ válido (inclusive o CNPJ alfanumérico) e único na empresa. Tipo de pessoa é derivado
+  do documento, não guardado.
+- 2026-12-08 — Fase 1 concluída (ver seção 10).
 
 ---
 
@@ -278,3 +298,32 @@ Limitações conhecidas (a tratar antes de rodar mais de uma instância da API):
 - O limite de tentativas de login é guardado em memória, por instância. Com várias instâncias,
   mover para armazenamento compartilhado (Redis ou o próprio Postgres).
 - Não há bloqueio de conta após falhas repetidas, só limite por IP.
+
+### Fase 1 — Cadastros base ✅ (2026-12-08)
+
+Entregue:
+
+- **Catálogo padrão de aparelhos** com Apple, Samsung, Motorola e Xiaomi (~150 modelos, conector e
+  ano quando conhecidos, apelidos como "S24U", "iPhone SE 2020"). A loja cadastra marcas, modelos
+  (ex.: variação 4G/5G) e apelidos próprios, inclusive em modelos do catálogo padrão.
+- **Busca de modelos** que tolera acentos, maiúsculas e espaços: "iphone 15" traz a linha 15 com o
+  modelo exato primeiro; "iphone15promax", "samsung a15" e "s24u" também funcionam.
+- **Categorias → tipos** (dois níveis); compatibilidade com aparelho e uso de cor são definidos na
+  categoria. **Marcas de acessório**, **cores** (com hex opcional) e **materiais**.
+- **Cadastros iniciais** em toda empresa nova (9 categorias com tipos, 18 cores, 10 materiais),
+  criados também para empresas já existentes ao rodar `pnpm db:seed`.
+- **Fornecedores** com CPF/CNPJ validado, telefone/CEP normalizados e busca por nome, cidade ou
+  documento.
+
+Rotas novas (`/api/v1`): `GET aparelhos/conectores` · `GET|POST aparelhos/marcas` ·
+`PATCH aparelhos/marcas/:id` · `GET|POST aparelhos/modelos` · `GET|PATCH aparelhos/modelos/:id` ·
+`POST aparelhos/modelos/:id/apelidos` · `DELETE aparelhos/modelos/:id/apelidos/:apelidoId` ·
+`GET|POST categorias` · `POST categorias/:id/tipos` · `PATCH categorias/:id` ·
+`GET|POST marcas|cores|materiais` · `PATCH marcas|cores|materiais/:id` ·
+`GET|POST fornecedores` · `GET|PATCH fornecedores/:id`.
+
+Consultas exigem `catalogo.consultar` (todos os perfis); alterações e fornecedores exigem
+`cadastros.gerenciar` (gerente e administrador).
+
+Atualizar o catálogo padrão: editar `catalogo-aparelhos.ts` (nunca mudar o `codigo` de um item
+existente) e rodar `pnpm db:migrate`.

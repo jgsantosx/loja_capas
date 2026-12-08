@@ -7,6 +7,7 @@
 import { emailSchema, nomeSchema, senhaSchema } from '@loja/shared';
 import { z } from 'zod';
 import { criarBanco } from '../db/banco.js';
+import { garantirPadroesEmpresa } from '../db/dados/padroes-empresa.js';
 import { auditoria, empresas, lojas, usuarios } from '../db/schema/index.js';
 import { gerarHashSenha } from '../modulos/auth/senhas.js';
 
@@ -40,7 +41,12 @@ const banco = criarBanco(cfg.DATABASE_URL, 1);
 try {
   const existentes = await banco.$count(empresas);
   if (existentes > 0) {
-    console.log('Já existe empresa cadastrada; nada a fazer.');
+    // Empresas já existentes recebem os cadastros iniciais que ainda não tiverem.
+    const todas = await banco.select({ id: empresas.id }).from(empresas);
+    await banco.transaction(async (tx) => {
+      for (const e of todas) await garantirPadroesEmpresa(tx, e.id);
+    });
+    console.log('Empresa já cadastrada; cadastros iniciais conferidos.');
   } else {
     const senhaHash = await gerarHashSenha(cfg.SEED_ADMIN_SENHA);
     await banco.transaction(async (tx) => {
@@ -62,6 +68,7 @@ try {
           papel: 'ADMIN',
         })
         .returning();
+      await garantirPadroesEmpresa(tx, empresa!.id);
       await tx.insert(auditoria).values([
         {
           empresaId: empresa!.id,

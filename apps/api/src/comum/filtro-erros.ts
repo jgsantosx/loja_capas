@@ -9,13 +9,8 @@ import {
 import type { ErroCampo, RespostaErro } from '@loja/shared';
 import type { Response } from 'express';
 import { ZodError } from 'zod';
+import { MENSAGENS_DUPLICIDADE } from './duplicidade.js';
 import { ErroAplicacao } from './erros.js';
-
-/** Mensagens amigáveis para violações de unicidade, pelo nome da constraint. */
-const MENSAGENS_DUPLICIDADE: Record<string, string> = {
-  usuarios_email_uk: 'Já existe um usuário com este e-mail.',
-  lojas_empresa_codigo_uk: 'Já existe uma loja com este código.',
-};
 
 const CODIGOS_HTTP: Partial<Record<number, string>> = {
   400: 'REQUISICAO_INVALIDA',
@@ -121,8 +116,17 @@ export class FiltroErros implements ExceptionFilter {
           erro: {
             codigo: 'DUPLICIDADE',
             mensagem:
-              (pg.constraint && MENSAGENS_DUPLICIDADE[pg.constraint]) ?? 'Registro duplicado.',
+              (pg.constraint && (MENSAGENS_DUPLICIDADE as Record<string, string>)[pg.constraint]) ??
+              'Registro duplicado.',
           },
+        },
+      ];
+    }
+    if (pg?.code === '23514') {
+      return [
+        400,
+        {
+          erro: { codigo: 'VALOR_INVALIDO', mensagem: 'Valor fora das regras do cadastro.' },
         },
       ];
     }

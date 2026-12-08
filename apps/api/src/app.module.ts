@@ -4,8 +4,11 @@ import { ThrottlerModule } from '@nestjs/throttler';
 import { FiltroErros } from './comum/filtro-erros.js';
 import { ENV, type Env } from './config/env.js';
 import { BancoModule } from './db/banco.module.js';
+import { AparelhosModule } from './modulos/aparelhos/aparelhos.module.js';
 import { AuditoriaModule } from './modulos/auditoria/auditoria.module.js';
 import { AuthModule } from './modulos/auth/auth.module.js';
+import { CadastrosModule } from './modulos/cadastros/cadastros.module.js';
+import { FornecedoresModule } from './modulos/fornecedores/fornecedores.module.js';
 import { OrganizacaoModule } from './modulos/organizacao/organizacao.module.js';
 import { SaudeController } from './modulos/saude/saude.controller.js';
 import { UsuariosModule } from './modulos/usuarios/usuarios.module.js';
@@ -38,6 +41,9 @@ export class AppModule {
         OrganizacaoModule,
         AuthModule,
         UsuariosModule,
+        AparelhosModule,
+        CadastrosModule,
+        FornecedoresModule,
       ],
       controllers: [SaudeController],
       providers: [{ provide: APP_FILTER, useClass: FiltroErros }],

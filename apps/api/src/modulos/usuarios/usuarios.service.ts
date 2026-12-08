@@ -9,6 +9,7 @@ import type {
 } from '@loja/shared';
 import { and, asc, eq, ilike, or, type SQL, sql } from 'drizzle-orm';
 import { diferencas } from '../../comum/auditoria-diff.js';
+import { contem } from '../../comum/busca.js';
 import type { Contexto } from '../../comum/contexto.js';
 import { ErroNaoEncontrado, ErroRegraNegocio } from '../../comum/erros.js';
 import { BANCO, type Banco, type Executor } from '../../db/banco.js';
@@ -59,11 +60,6 @@ function paraDto(l: LinhaDto): UsuarioDto {
   };
 }
 
-/** Escapa curingas do LIKE digitados pelo usuário. */
-function padraoBusca(texto: string): string {
-  return `%${texto.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-}
-
 @Injectable()
 export class UsuariosService {
   constructor(
@@ -76,7 +72,7 @@ export class UsuariosService {
   async listar(ctx: Contexto, filtro: FiltroUsuarios): Promise<Pagina<UsuarioDto>> {
     const condicoes: SQL[] = [eq(usuarios.empresaId, ctx.empresaId)];
     if (filtro.busca) {
-      const padrao = padraoBusca(filtro.busca);
+      const padrao = contem(filtro.busca);
       condicoes.push(or(ilike(usuarios.nome, padrao), ilike(usuarios.email, padrao))!);
     }
     if (filtro.papel) condicoes.push(eq(usuarios.papel, filtro.papel));

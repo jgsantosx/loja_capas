@@ -9,6 +9,7 @@ export const ACOES_AUDITORIA = [
   'LOGOUT',
   'TROCAR_SENHA',
   'REDEFINIR_SENHA',
+  'EXCLUIR',
 ] as const;
 export type AcaoAuditoria = (typeof ACOES_AUDITORIA)[number];
 

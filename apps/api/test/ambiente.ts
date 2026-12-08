@@ -6,6 +6,7 @@ import { inject } from 'vitest';
 import { carregarEnv } from '../src/config/env.js';
 import { criarApp } from '../src/criar-app.js';
 import { type Banco, criarBanco } from '../src/db/banco.js';
+import { garantirPadroesEmpresa } from '../src/db/dados/padroes-empresa.js';
 import { empresas, lojas, usuarios, usuariosLojas } from '../src/db/schema/index.js';
 import { gerarHashSenha } from '../src/modulos/auth/senhas.js';
 import { criarBancoIsolado, removerBanco } from './banco-teste.js';
@@ -82,6 +83,7 @@ export async function criarEmpresa(
     .insert(lojas)
     .values(codigos.map((codigo) => ({ empresaId: empresa!.id, codigo, nome: `Loja ${codigo}` })))
     .returning();
+  await garantirPadroesEmpresa(banco, empresa!.id);
   // Mantém a ordem dos códigos informados.
   const porCodigo = new Map(criadas.map((l) => [l.codigo, l.id]));
   return { empresaId: empresa!.id, lojaIds: codigos.map((c) => porCodigo.get(c)!) };

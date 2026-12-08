@@ -3,7 +3,8 @@
 Gestão de estoque para lojas de capinhas, películas e acessórios de celular.
 Arquitetura, modelo de dados, regras de negócio e fases: [docs/arquitetura.md](docs/arquitetura.md).
 
-**Status:** Fase 0 (Fundação) concluída: login, perfis, empresa/lojas, usuários e auditoria.
+**Status:** Fases 0 (Fundação) e 1 (Cadastros base) concluídas: login, perfis, empresa/lojas,
+usuários, auditoria, catálogo de aparelhos, categorias/tipos, marcas, cores, materiais e fornecedores.
 
 ## Requisitos
 

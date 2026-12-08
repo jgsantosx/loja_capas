@@ -15,6 +15,20 @@
       "when": 1796759403721,
       "tag": "0001_somente_insercao",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796763254262,
+      "tag": "0002_normalizacao_texto",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796763296039,
+      "tag": "0003_cadastros",
+      "breakpoints": true
     }
   ]
 }
