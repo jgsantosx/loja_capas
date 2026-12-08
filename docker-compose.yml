@@ -1,0 +1,22 @@
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: loja
+      POSTGRES_PASSWORD: loja
+      POSTGRES_DB: loja
+      TZ: UTC
+    ports:
+      # 5433 no host para não conflitar com um PostgreSQL local na 5432
+      - '5433:5432'
+    volumes:
+      # A partir do PostgreSQL 18 a imagem usa /var/lib/postgresql como volume
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U loja -d loja']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:

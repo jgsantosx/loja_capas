@@ -1,0 +1,53 @@
+import 'reflect-metadata';
+import '@loja/shared'; // configura as mensagens de validação em pt-BR
+import { Logger, type LogLevel } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import cookieParser from 'cookie-parser';
+import type { NextFunction, Request, Response } from 'express';
+import helmet from 'helmet';
+import { AppModule } from './app.module.js';
+import type { Env } from './config/env.js';
+
+export const PREFIXO_API = 'api/v1';
+const CAMINHO_DOCS = 'api/docs';
+
+export async function criarApp(env: Env): Promise<NestExpressApplication> {
+  const niveisLog: LogLevel[] = env.NODE_ENV === 'test' ? ['error'] : ['log', 'warn', 'error'];
+  const app = await NestFactory.create<NestExpressApplication>(AppModule.com(env), {
+    logger: niveisLog,
+    bodyParser: false,
+  });
+
+  if (env.CONFIAR_PROXY) app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+
+  // Cabeçalhos de segurança. A página de documentação usa scripts embutidos, então fica de fora.
+  const seguranca = helmet();
+  app.use((req: Request, res: Response, next: NextFunction) =>
+    req.path.startsWith(`/${CAMINHO_DOCS}`) ? next() : seguranca(req, res, next),
+  );
+  app.use(cookieParser());
+  app.useBodyParser('json', { limit: '1mb' });
+  app.setGlobalPrefix(PREFIXO_API);
+  app.enableShutdownHooks();
+
+  if (env.DOCS_HABILITADA) {
+    const config = new DocumentBuilder()
+      .setTitle('Loja de Capinhas — API')
+      .setDescription(
+        'API do sistema de estoque. Faça login em POST /auth/login: o cookie de sessão ' +
+          'é gravado no navegador e usado nas demais chamadas.',
+      )
+      .setVersion('0.1.0')
+      .addCookieAuth('sessao')
+      .build();
+    SwaggerModule.setup(CAMINHO_DOCS, app, () => SwaggerModule.createDocument(app, config), {
+      swaggerOptions: { withCredentials: true, persistAuthorization: true },
+    });
+    Logger.log(`Documentação em /${CAMINHO_DOCS}`, 'App');
+  }
+
+  return app;
+}

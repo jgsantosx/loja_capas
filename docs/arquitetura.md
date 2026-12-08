@@ -1,0 +1,280 @@
+# Sistema de Gestão de Estoque — Lojas de Capinhas e Acessórios
+
+Documento-base do projeto: arquitetura, modelo de dados, regras de negócio e plano de fases.
+Aprovado em 2026-12-08. Alterações de rumo devem ser registradas na seção "Registro de decisões".
+
+---
+
+## 1. Decisões aprovadas
+
+| #   | Tema          | Decisão                                                                                                                      |
+| --- | ------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Uso           | Modelo preparado para várias empresas e lojas desde o início (hoje: 1 empresa, 1 loja)                                       |
+| 2   | Catálogo      | **Produto** (a linha) → **Variações/SKU** (cor + compatibilidade + preço + código de barras + estoque), com gerador de grade |
+| 3   | Classificação | Dois níveis: **Categoria** (Capinhas) → **Tipo** (Anti Impacto, Carteira…)                                                   |
+| 4   | Margem        | Sempre calculada, nunca digitada. Exibir margem sobre o preço (principal) e markup sobre o custo                             |
+| 5   | Linguagem     | TypeScript                                                                                                                   |
+| 6   | Interface     | Telas funcionais simples a partir da Fase 2, com componentes prontos e tema padrão (sem trabalho de identidade visual)       |
+| 7   | Fiscal        | Fora da primeira versão; campos fiscais (NCM etc.) previstos no modelo                                                       |
+| 8   | Hospedagem    | Nuvem                                                                                                                        |
+| 9   | Dados atuais  | **Pendente** — definir antes da Fase 3 (formato da importação de saldo inicial)                                              |
+| 10  | Permissões    | Cancelar venda e autorizar estoque negativo: gerente/admin. Vendedor dá até 10% de desconto; acima disso, gerente/admin      |
+
+---
+
+## 2. Arquitetura
+
+Sistema único dividido em módulos (monólito modular), servidor separado da interface.
+
+```
+┌──────────── Interface web (React) ─────────────┐
+│ telas e formulários — nenhuma regra de negócio │
+└───────────────────────┬────────────────────────┘
+                        │ API REST /api/v1 (documentada em /api/docs)
+┌───────────────────────▼────────────────────────┐
+│ Servidor (NestJS)                              │
+│  Controllers   → validação (Zod), login, permissão
+│  Serviços      → casos de uso e transações     │
+│  Regras puras  → custo médio, rateio de desconto, sugestão de compra
+│  Acesso a dados→ SQL tipado (Drizzle)          │
+└───────────────────────┬────────────────────────┘
+                        ▼
+                  PostgreSQL 18
+packages/shared: validações, tipos, permissões — usados pelo servidor e pela interface
+```
+
+Princípios:
+
+- **Regras de negócio só no servidor.** A interface pode ser trocada sem tocar nas regras.
+- **Um único ponto altera o estoque.** Só o módulo de estoque grava saldos e movimentações, por uma única função chamada dentro da transação de quem a usa (venda, entrada, saída, inventário).
+- **Histórico imutável.** Movimentações e auditoria só aceitam INSERT; o banco bloqueia UPDATE, DELETE e TRUNCATE.
+- **Documentos com cabeçalho + itens + status** (entrada, saída, inventário, venda). A entrada já tem `pedido_compra_id` para o fluxo de compras futuro.
+- **Multi-empresa e multi-loja:** `empresa_id` no catálogo e no cadastro; `loja_id` em estoque, movimentações e vendas. Toda consulta é filtrada pela empresa da sessão.
+
+### Estrutura do repositório
+
+```
+apps/api          servidor NestJS (ESM)
+  src/comum       erros, validação Zod, contexto da requisição, decoradores
+  src/db          schema Drizzle, conexão, script de migração
+  src/modulos     um diretório por módulo (auth, usuarios, organizacao, auditoria…)
+  drizzle/        migrações SQL versionadas
+  test/           testes de integração (Postgres real via Testcontainers)
+apps/web          interface (a partir da Fase 2)
+packages/shared   schemas Zod, tipos, permissões, validadores (CPF/CNPJ)
+docs/             este documento
+```
+
+---
+
+## 3. Stack
+
+| Camada         | Escolha                                                                           | Motivo                                                                                      |
+| -------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Runtime        | Node 24 LTS                                                                       | versão com suporte; Node 20 saiu de suporte em abr/2026                                     |
+| Linguagem      | TypeScript                                                                        | um idioma no servidor e na interface; validações compartilhadas                             |
+| Servidor       | NestJS 12                                                                         | módulos, injeção de dependência, guards de permissão                                        |
+| Banco          | PostgreSQL 18                                                                     | transações, travas de linha, constraints, `uuidv7()` nativo, busca com `pg_trgm`/`unaccent` |
+| Acesso a dados | Drizzle ORM + drizzle-kit                                                         | próximo do SQL, tipado, migrações versionadas                                               |
+| Validação      | Zod 4 (mensagens em português)                                                    | mesmo schema valida API e formulários; gera a documentação OpenAPI                          |
+| Login          | sessão opaca em cookie httpOnly, hash do token no banco, senha Argon2id           | revogável a qualquer momento; sem token exposto ao JavaScript                               |
+| Testes         | Vitest + Testcontainers + Supertest                                               | regras testadas contra Postgres real                                                        |
+| Interface      | React + Vite + TanStack Query + componentes prontos                               | a partir da Fase 2                                                                          |
+| Infra          | pnpm workspaces, Docker Compose (dev), Dockerfile (produção), GitHub Actions (CI) | ambiente reproduzível, pronto para nuvem                                                    |
+
+Convenções: nomes de tabelas/colunas em português sem acento (snake_case no banco, camelCase no código);
+IDs UUIDv7; preços e totais em centavos (inteiro); custo médio `NUMERIC(14,4)`; datas `timestamptz`
+(UTC no banco, America/Sao_Paulo na exibição); quantidades inteiras.
+
+---
+
+## 4. Modelo de dados
+
+Legenda: ✅ implementado · ⏳ fase futura.
+
+```
+── Organização ───────────────────────────────────────────── Fase 0 ✅
+empresas            id, nome, documento, configuracoes(jsonb), ativo
+lojas               id, empresa_id, nome, codigo(único/empresa), ativo
+usuarios            id, empresa_id, nome, email(único), senha_hash, papel, ativo, ultimo_acesso_em
+usuarios_lojas      usuario_id, loja_id
+sessoes             id, token_hash, usuario_id, loja_id(ativa), ip, user_agent, expira_em
+auditoria           id, empresa_id, usuario_id, entidade, entidade_id, acao, antes, depois, ip  (somente INSERT)
+
+── Aparelhos ─────────────────────────────────────────────── Fase 1 ⏳
+marcas_aparelho     id, nome
+modelos_aparelho    id, marca_aparelho_id, conector_id, nome, ano, ativo
+modelos_apelidos    modelo_id, apelido
+conectores          id, nome
+
+── Produtos ──────────────────────────────────────────────── Fases 1–2 ⏳
+categorias          id, empresa_id, nome, pai_id(vazio=categoria; preenchido=tipo), exige_compatibilidade, usa_cor
+marcas              id, empresa_id, nome                     ← marca do ACESSÓRIO
+cores, materiais    id, empresa_id, nome
+produtos            id, empresa_id, categoria_id(tipo), marca_id, material_id, nome, descricao, preco_padrao, ncm, ativo
+variacoes (SKU)     id, produto_id, sku(único/empresa), cor_id, preco_venda, ativo
+codigos_barras      id, variacao_id, codigo(único/empresa), tipo(FABRICANTE|INTERNO)
+compatibilidades    id, variacao_id, modelo_aparelho_id OU conector_id (exatamente um)
+produtos_fornecedores produto_id, fornecedor_id, principal(máx. 1 por produto)
+fornecedores        id, empresa_id, tipo_pessoa, documento, razao_social, nome_fantasia, telefone, whatsapp,
+                    email, endereço estruturado, observacoes, ativo
+
+── Estoque ───────────────────────────────────────────────── Fase 3 ⏳
+estoques            loja_id + variacao_id, quantidade, minimo, maximo, custo_medio, ultimo_custo, localizacao
+movimentacoes       id, loja_id, variacao_id, tipo, quantidade(±), custo_unitario, saldo_apos, custo_medio_apos,
+                    origem_tipo, origem_id, origem_item_id, estorna_id, autorizado_por, usuario_id, ocorrido_em (somente INSERT)
+entradas(+itens)    loja, fornecedor, numero_nf, data_documento, status, pedido_compra_id(futuro)
+saidas(+itens)      loja, motivo, fornecedor(se devolução), data_documento, status
+inventarios(+itens) loja, status, qtd_sistema, qtd_contada
+
+── Vendas ────────────────────────────────────────────────── Fase 4 ⏳
+formas_pagamento    id, empresa_id, nome, tipo(DINHEIRO|PIX|DEBITO|CREDITO|OUTROS), ativo
+vendas              id, loja_id, numero(sequencial/loja), status, vendedor_id, subtotal, desconto, total,
+                    chave_idempotencia, finalizada_em, cancelada_por/em, motivo_cancelamento
+vendas_itens        venda_id, variacao_id, quantidade, preco_unitario, desconto_item, desconto_rateado, total, custo_unitario
+vendas_pagamentos   venda_id, forma_pagamento_id, valor, parcelas, valor_recebido
+```
+
+Futuras (sem fase definida): pedidos de compra, devoluções de cliente, clientes, sessões de caixa,
+kits, transferências entre lojas, notas fiscais.
+
+---
+
+## 5. Regras de negócio
+
+**Estoque**
+
+- E1. O estoque só muda pelo módulo de estoque; cada alteração gera uma movimentação na mesma transação.
+- E2. Movimentações são imutáveis; correção = estorno (ligado à original) ou ajuste.
+- E3. Saldo = soma das movimentações, por loja e SKU; rotina de conferência avisa divergências.
+- E4. Saldo negativo bloqueado por padrão; liberação só por gerente/admin, registrando quem autorizou.
+- E5. Concorrência: trava de linha em ordem fixa por SKU + atualização condicional.
+- E6. A movimentação vale no momento do registro; a data da nota é informativa.
+- E7. Entradas/saídas confirmadas não são editadas nem excluídas, apenas canceladas (geram estornos).
+
+**Custo**
+
+- C1. Custo médio ponderado a cada entrada; se o saldo anterior ≤ 0, o novo custo médio = custo da entrada.
+- C2. Saídas e vendas não alteram o custo médio; saem pelo custo vigente, gravado na movimentação e no item.
+- C3. Margem sempre calculada.
+
+**Vendas**
+
+- V1. Finalização atômica (venda + itens + pagamentos + baixas).
+- V2. Chave de idempotência contra venda duplicada.
+- V3. Preço e custo gravados no item no momento da venda.
+- V4. Desconto por item e/ou total; nunca maior que o subtotal; vendedor até o limite configurado (10%); desconto do total rateado entre itens.
+- V5. Soma dos pagamentos = total; troco só em dinheiro.
+- V6. Cancelamento: status CANCELADA, estorno por item, quem/por quê registrados; uma vez só; gerente/admin.
+- V7. Numeração sequencial por loja.
+
+**Catálogo**
+
+- K1. SKU único por empresa (sugestão automática editável); código de barras único por empresa; vários códigos por SKU.
+- K2. Tipos que "exigem compatibilidade" não aceitam SKU sem modelo ou conector.
+- K3. Marca do acessório e marca do aparelho em tabelas separadas.
+- K4. Nada com histórico é excluído — apenas inativado (vale para produtos, SKUs, usuários, lojas).
+- K5. Cores, materiais, marcas e modelos são listas, não texto livre.
+
+**Reposição**
+
+- R1. Mínimo/máximo por SKU e por loja, com edição em massa.
+- R2. Sem estoque: saldo ≤ 0. Baixo: ativo, mínimo > 0 e saldo ≤ mínimo. Calculado na consulta.
+- R3. Sugestão: `máximo − saldo`; sem máximo, `média diária × dias de cobertura + mínimo − saldo`; sem histórico, `2 × mínimo − saldo`.
+- R4. Prioridade por dias de cobertura restantes.
+
+**Acesso e segurança** (Fase 0)
+
+- A1. Toda rota exige sessão, exceto login e saúde.
+- A2. Toda consulta é filtrada pela empresa da sessão; ids de outra empresa respondem "não encontrado".
+- A3. Mensagem de login nunca revela se o e-mail existe.
+- A4. Login limitado por IP (padrão: 10 tentativas/minuto).
+- A5. Trocar a senha encerra as demais sessões; redefinir/inativar um usuário encerra todas as dele.
+- A6. Um administrador não pode rebaixar nem inativar a si mesmo; a empresa sempre mantém ao menos um admin ativo.
+- A7. Não é possível inativar a última loja ativa.
+- A8. Alterações de cadastro geram registro em `auditoria` (sem senhas nem tokens).
+
+---
+
+## 6. Permissões
+
+| Permissão                  | Admin | Gerente | Vendedor  |
+| -------------------------- | :---: | :-----: | :-------: |
+| usuarios.gerenciar         |   ✔   |         |           |
+| lojas.gerenciar            |   ✔   |         |           |
+| empresa.configurar         |   ✔   |         |           |
+| auditoria.consultar        |   ✔   |    ✔    |           |
+| cadastros.gerenciar        |   ✔   |    ✔    |           |
+| catalogo.consultar         |   ✔   |    ✔    |     ✔     |
+| estoque.consultar          |   ✔   |    ✔    |     ✔     |
+| estoque.movimentar         |   ✔   |    ✔    |           |
+| estoque.autorizar_negativo |   ✔   |    ✔    |           |
+| vendas.registrar           |   ✔   |    ✔    |     ✔     |
+| vendas.cancelar            |   ✔   |    ✔    |           |
+| vendas.desconto_sem_limite |   ✔   |    ✔    | (até 10%) |
+| relatorios.consultar       |   ✔   |    ✔    |           |
+
+A matriz vive em `packages/shared/src/permissoes.ts`. O limite de desconto do vendedor está em
+`empresas.configuracoes.descontoMaximoVendedorPct`.
+
+---
+
+## 7. Fases
+
+| Fase              | Conteúdo                                                                                                                            | Pronta quando                                                     |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| 0. Fundação       | Monorepo, Docker, banco, migrações, CI, login e perfis, empresa/loja, auditoria, padrão de erros e validação, testes com banco real | Login funciona, perfis bloqueiam o que devem, testes passam no CI |
+| 1. Cadastros base | Aparelhos (marcas, modelos, conectores, apelidos) com carga inicial; categorias/tipos; marcas; cores; materiais; fornecedores       | Cadastros validados, sem duplicidade                              |
+| 2. Produtos       | Produtos, variações, gerador de grade, compatibilidades, códigos de barras, fornecedores do produto, busca; **início da interface** | Exemplos de busca do escopo funcionam                             |
+| 3. Estoque        | Saldos, movimentações, entradas, saídas, inventário, estornos, extrato, carga inicial, conferência                                  | Testes de concorrência e do invariante passam                     |
+| 4. Vendas         | Venda multi-item, descontos, vários pagamentos, finalização atômica, cancelamento, histórico                                        | Nenhuma venda deixa estoque pela metade                           |
+| 5. Reposição      | Painel de estoque baixo/sem estoque, sugestão por fornecedor                                                                        | Alertas refletem cada movimentação                                |
+| 6. Relatórios     | Indicadores do escopo + lucro bruto, perdas, estoque parado por modelo                                                              | Números batem com o histórico                                     |
+| Depois            | Visual definitivo, trocas, etiquetas, compras, caixa, clientes, kits, transferências, fiscal                                        | —                                                                 |
+
+---
+
+## 8. Riscos acompanhados
+
+| Risco                             | Mitigação                                                                            |
+| --------------------------------- | ------------------------------------------------------------------------------------ |
+| Estoque inconsistente             | transação única, travas ordenadas, idempotência, conferência, testes de concorrência |
+| Excesso de SKUs                   | produto + variações, grade, edição em massa, importação                              |
+| Catálogo de aparelhos confuso     | lista curada com apelidos e carga inicial                                            |
+| Código de barras ausente/repetido | vários códigos por SKU, código interno, etiquetas, escolha em caso de ambiguidade    |
+| Obrigação fiscal (NFC-e)          | campos previstos; integração futura com serviço de emissão                           |
+| Dependência de internet           | aceita (decisão 8); modo offline só se virar necessidade                             |
+| Perda de dados                    | backup diário automático com restauração testada                                     |
+| LGPD                              | coleta mínima, controle de acesso, auditoria                                         |
+
+---
+
+## 9. Registro de decisões
+
+- 2026-12-08 — Proposta aprovada com as decisões da seção 1.
+- 2026-12-08 — NestJS 12 (ESM) e Node 24 adotados por serem as versões correntes no início do projeto.
+- 2026-12-08 — TypeScript 6.0 em vez do 7: o compilador nativo (7.x) ainda não expõe a API usada
+  pelo typescript-eslint e pelo drizzle-kit. Reavaliar quando o ecossistema suportar.
+- 2026-12-08 — Fase 0 concluída (ver seção 10).
+
+---
+
+## 10. Status das fases
+
+### Fase 0 — Fundação ✅ (2026-12-08)
+
+Entregue: monorepo pnpm, PostgreSQL 18 em Docker, migrações Drizzle, login com sessão em cookie,
+perfis e matriz de permissões, empresa/configurações, lojas, usuários, auditoria somente-inserção,
+erros padronizados em pt-BR, documentação OpenAPI em `/api/docs`, CI (GitHub Actions),
+Dockerfile de produção, testes de integração com banco real.
+
+Rotas (`/api/v1`): `GET saude` · `POST auth/login` · `POST auth/logout` · `GET auth/sessao` ·
+`PUT auth/sessao/loja` · `PUT auth/senha` · `GET|PATCH empresa` · `GET|POST lojas` ·
+`PATCH lojas/:id` · `GET|POST usuarios` · `GET|PATCH usuarios/:id` ·
+`POST usuarios/:id/redefinir-senha` · `GET auditoria`.
+
+Limitações conhecidas (a tratar antes de rodar mais de uma instância da API):
+
+- O limite de tentativas de login é guardado em memória, por instância. Com várias instâncias,
+  mover para armazenamento compartilhado (Redis ou o próprio Postgres).
+- Não há bloqueio de conta após falhas repetidas, só limite por IP.
