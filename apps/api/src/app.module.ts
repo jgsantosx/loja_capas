@@ -10,6 +10,7 @@ import { AuthModule } from './modulos/auth/auth.module.js';
 import { CadastrosModule } from './modulos/cadastros/cadastros.module.js';
 import { FornecedoresModule } from './modulos/fornecedores/fornecedores.module.js';
 import { OrganizacaoModule } from './modulos/organizacao/organizacao.module.js';
+import { ProdutosModule } from './modulos/produtos/produtos.module.js';
 import { SaudeController } from './modulos/saude/saude.controller.js';
 import { UsuariosModule } from './modulos/usuarios/usuarios.module.js';
 
@@ -44,6 +45,7 @@ export class AppModule {
         AparelhosModule,
         CadastrosModule,
         FornecedoresModule,
+        ProdutosModule,
       ],
       controllers: [SaudeController],
       providers: [{ provide: APP_FILTER, useClass: FiltroErros }],

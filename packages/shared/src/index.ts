@@ -11,3 +11,6 @@ export * from './texto.js';
 export * from './aparelhos.js';
 export * from './cadastros.js';
 export * from './fornecedores.js';
+export * from './precos.js';
+export * from './sku.js';
+export * from './produtos.js';

@@ -6,6 +6,7 @@ import {
   index,
   pgTable,
   text,
+  unique,
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
@@ -40,6 +41,8 @@ export const categorias = pgTable(
       .on(t.categoriaPaiId, t.nomeChave)
       .where(sql`categoria_pai_id is not null`),
     index('categorias_empresa_idx').on(t.empresaId),
+    // Alvo da FK que garante que o tipo de um produto pertence à categoria dele.
+    unique('categorias_id_pai_uk').on(t.id, t.categoriaPaiId),
     check('categorias_pai_ck', sql`categoria_pai_id is distinct from id`),
   ],
 );

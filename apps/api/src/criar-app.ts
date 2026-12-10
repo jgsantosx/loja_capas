@@ -5,6 +5,8 @@ import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
+import { existsSync } from 'node:fs';
+import { join, resolve, sep } from 'node:path';
 import type { NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
 import { AppModule } from './app.module.js';
@@ -28,6 +30,7 @@ export async function criarApp(env: Env): Promise<NestExpressApplication> {
   app.use((req: Request, res: Response, next: NextFunction) =>
     req.path.startsWith(`/${CAMINHO_DOCS}`) ? next() : seguranca(req, res, next),
   );
+  if (env.WEB_DIST) servirInterface(app, env.WEB_DIST);
   app.use(cookieParser());
   app.useBodyParser('json', { limit: '1mb' });
   app.setGlobalPrefix(PREFIXO_API);
@@ -50,4 +53,28 @@ export async function criarApp(env: Env): Promise<NestExpressApplication> {
   }
 
   return app;
+}
+
+/**
+ * Serve a interface compilada na mesma origem da API (o cookie de sessão funciona sem CORS).
+ * Arquivos de `assets/` têm hash no nome e ficam em cache por um ano; as rotas da interface
+ * (/produtos/123…) devolvem o index.html e a navegação acontece no navegador.
+ */
+function servirInterface(app: NestExpressApplication, pasta: string) {
+  const indice = join(resolve(pasta), 'index.html');
+  if (!existsSync(indice)) throw new Error(`WEB_DIST: ${indice} não encontrado.`);
+  app.useStaticAssets(pasta, {
+    index: false,
+    setHeaders: (res, caminho) =>
+      res.setHeader(
+        'Cache-Control',
+        caminho.includes(`${sep}assets${sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache',
+      ),
+  });
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const daApi = req.path.startsWith('/api/') || req.path === '/api';
+    if (req.method !== 'GET' || daApi || req.path.startsWith('/assets/')) return next();
+    res.setHeader('Cache-Control', 'no-cache');
+    res.sendFile(indice);
+  });
 }

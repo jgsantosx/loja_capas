@@ -16,6 +16,8 @@ const envSchema = z.object({
   CONFIAR_PROXY: booleano(false),
   LOGIN_LIMITE_POR_MINUTO: z.coerce.number().int().min(1).max(1000).default(10),
   DOCS_HABILITADA: booleano(true),
+  /** Pasta da interface compilada (apps/web/dist). Se informada, a API também serve as telas. */
+  WEB_DIST: z.string().min(1).optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;

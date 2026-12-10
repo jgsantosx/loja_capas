@@ -1,0 +1,211 @@
+import { type Permissao, ROTULOS_PAPEL, senhaSchema } from '@loja/shared';
+import {
+  AppShell,
+  Burger,
+  Button,
+  Group,
+  Menu,
+  Modal,
+  NavLink,
+  PasswordInput,
+  Select,
+  Stack,
+  Text,
+  UnstyledButton,
+} from '@mantine/core';
+import { useForm } from '@mantine/form';
+import { useDisclosure } from '@mantine/hooks';
+import {
+  IconBox,
+  IconBrush,
+  IconCategory,
+  IconChevronDown,
+  IconDeviceMobile,
+  IconLogout,
+  IconPackage,
+  IconSearch,
+  IconStack2,
+  IconTag,
+  IconTruck,
+  IconKey,
+} from '@tabler/icons-react';
+import { Link, Outlet, useLocation } from 'react-router';
+import { api } from '../api/cliente';
+import { useLogout, useSessaoAtiva, useTrocarLoja } from '../sessao/sessao';
+import { useMutacao } from './avisos';
+
+interface Item {
+  para: string;
+  rotulo: string;
+  icone: typeof IconSearch;
+  permissao: Permissao;
+}
+
+const PRINCIPAIS: Item[] = [
+  { para: '/', rotulo: 'Consulta', icone: IconSearch, permissao: 'catalogo.consultar' },
+  { para: '/produtos', rotulo: 'Produtos', icone: IconPackage, permissao: 'catalogo.consultar' },
+  {
+    para: '/fornecedores',
+    rotulo: 'Fornecedores',
+    icone: IconTruck,
+    permissao: 'cadastros.gerenciar',
+  },
+];
+
+const CADASTROS: Item[] = [
+  {
+    para: '/cadastros/categorias',
+    rotulo: 'Categorias e tipos',
+    icone: IconCategory,
+    permissao: 'catalogo.consultar',
+  },
+  {
+    para: '/cadastros/aparelhos',
+    rotulo: 'Aparelhos',
+    icone: IconDeviceMobile,
+    permissao: 'catalogo.consultar',
+  },
+  { para: '/cadastros/marcas', rotulo: 'Marcas', icone: IconTag, permissao: 'catalogo.consultar' },
+  { para: '/cadastros/cores', rotulo: 'Cores', icone: IconBrush, permissao: 'catalogo.consultar' },
+  {
+    para: '/cadastros/materiais',
+    rotulo: 'Materiais',
+    icone: IconStack2,
+    permissao: 'catalogo.consultar',
+  },
+];
+
+export function Shell() {
+  const sessao = useSessaoAtiva();
+  const [menuAberto, menu] = useDisclosure();
+  const [senhaAberta, senha] = useDisclosure();
+  const { pathname } = useLocation();
+  const logout = useLogout();
+  const trocarLoja = useTrocarLoja();
+  const pode = (p: Permissao) => sessao.permissoes.includes(p);
+
+  const link = (i: Item) => (
+    <NavLink
+      key={i.para}
+      component={Link}
+      to={i.para}
+      label={i.rotulo}
+      leftSection={<i.icone size={18} />}
+      active={i.para === '/' ? pathname === '/' : pathname.startsWith(i.para)}
+      onClick={menu.close}
+    />
+  );
+
+  return (
+    <AppShell
+      header={{ height: 56 }}
+      navbar={{ width: 230, breakpoint: 'sm', collapsed: { mobile: !menuAberto } }}
+      padding="md"
+    >
+      <AppShell.Header>
+        <Group h="100%" px="md" justify="space-between" wrap="nowrap">
+          <Group gap="sm" wrap="nowrap">
+            <Burger opened={menuAberto} onClick={menu.toggle} hiddenFrom="sm" size="sm" />
+            <IconBox size={22} />
+            <Text fw={700} truncate>
+              {sessao.empresa.nome}
+            </Text>
+          </Group>
+          <Group gap="sm" wrap="nowrap">
+            {sessao.lojas.length > 1 ? (
+              <Select
+                aria-label="Loja"
+                size="xs"
+                w={180}
+                placeholder="Escolha a loja"
+                data={sessao.lojas.map((l) => ({ value: l.id, label: `${l.codigo} — ${l.nome}` }))}
+                value={sessao.lojaAtiva?.id ?? null}
+                onChange={(id) => id && trocarLoja.mutate(id)}
+                allowDeselect={false}
+              />
+            ) : (
+              <Text size="sm" c="dimmed" visibleFrom="xs">
+                {sessao.lojaAtiva?.nome}
+              </Text>
+            )}
+            <Menu position="bottom-end" withinPortal>
+              <Menu.Target>
+                <UnstyledButton>
+                  <Group gap={4} wrap="nowrap">
+                    <Text size="sm" truncate maw={160}>
+                      {sessao.usuario.nome}
+                    </Text>
+                    <IconChevronDown size={14} />
+                  </Group>
+                </UnstyledButton>
+              </Menu.Target>
+              <Menu.Dropdown>
+                <Menu.Label>
+                  {sessao.usuario.email} · {ROTULOS_PAPEL[sessao.usuario.papel]}
+                </Menu.Label>
+                <Menu.Item leftSection={<IconKey size={16} />} onClick={senha.open}>
+                  Trocar senha
+                </Menu.Item>
+                <Menu.Item
+                  color="red"
+                  leftSection={<IconLogout size={16} />}
+                  onClick={() => logout.mutate()}
+                >
+                  Sair
+                </Menu.Item>
+              </Menu.Dropdown>
+            </Menu>
+          </Group>
+        </Group>
+      </AppShell.Header>
+
+      <AppShell.Navbar p="xs">
+        {PRINCIPAIS.filter((i) => pode(i.permissao)).map(link)}
+        <Text size="xs" fw={700} c="dimmed" tt="uppercase" mt="md" mb={4} px="sm">
+          Cadastros
+        </Text>
+        {CADASTROS.filter((i) => pode(i.permissao)).map(link)}
+      </AppShell.Navbar>
+
+      <AppShell.Main>
+        <Outlet />
+      </AppShell.Main>
+
+      <Modal opened={senhaAberta} onClose={senha.close} title="Trocar senha">
+        {senhaAberta && <FormTrocarSenha aoConcluir={senha.close} />}
+      </Modal>
+    </AppShell>
+  );
+}
+
+function FormTrocarSenha({ aoConcluir }: { aoConcluir: () => void }) {
+  const form = useForm({
+    initialValues: { senhaAtual: '', novaSenha: '', confirmacao: '' },
+    validate: {
+      senhaAtual: (v) => (v ? null : 'Informe a senha atual'),
+      novaSenha: (v) => senhaSchema.safeParse(v).error?.issues[0]?.message ?? null,
+      confirmacao: (v, valores) => (v === valores.novaSenha ? null : 'As senhas não conferem'),
+    },
+  });
+  const trocar = useMutacao(
+    (v: { senhaAtual: string; novaSenha: string }) =>
+      api<void>('/auth/senha', { metodo: 'PUT', corpo: v }),
+    { sucesso: 'Senha alterada. As outras sessões foram encerradas.', aoConcluir },
+  );
+  return (
+    <form
+      onSubmit={form.onSubmit(({ senhaAtual, novaSenha }) =>
+        trocar.mutate({ senhaAtual, novaSenha }),
+      )}
+    >
+      <Stack>
+        <PasswordInput label="Senha atual" {...form.getInputProps('senhaAtual')} />
+        <PasswordInput label="Nova senha" {...form.getInputProps('novaSenha')} />
+        <PasswordInput label="Confirme a nova senha" {...form.getInputProps('confirmacao')} />
+        <Button type="submit" loading={trocar.isPending}>
+          Salvar
+        </Button>
+      </Stack>
+    </form>
+  );
+}

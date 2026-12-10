@@ -109,7 +109,8 @@ export class FiltroErros implements ExceptionFilter {
     }
 
     const pg = erroPostgres(erro);
-    if (pg?.code === '23505') {
+    // 23505: índice único; 23P01: restrição de exclusão (ex.: código de barras em outro produto).
+    if (pg?.code === '23505' || pg?.code === '23P01') {
       return [
         409,
         {

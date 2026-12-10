@@ -2,3 +2,5 @@ dist
 coverage
 pnpm-lock.yaml
 apps/api/drizzle/meta
+apps/web/test-results
+apps/web/playwright-report

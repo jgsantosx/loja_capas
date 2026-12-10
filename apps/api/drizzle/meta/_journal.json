@@ -29,6 +29,20 @@
       "when": 1796763296039,
       "tag": "0003_cadastros",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796932813135,
+      "tag": "0004_produtos",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796932823234,
+      "tag": "0005_busca_catalogo",
+      "breakpoints": true
     }
   ]
 }

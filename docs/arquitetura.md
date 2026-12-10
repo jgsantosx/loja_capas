@@ -60,7 +60,7 @@ apps/api          servidor NestJS (ESM)
   src/modulos     um diretório por módulo (auth, usuarios, organizacao, auditoria…)
   drizzle/        migrações SQL versionadas
   test/           testes de integração (Postgres real via Testcontainers)
-apps/web          interface (a partir da Fase 2)
+apps/web          interface (React + Mantine), servida pela própria API em produção
 packages/shared   schemas Zod, tipos, permissões, validadores (CPF/CNPJ)
 docs/             este documento
 ```
@@ -79,7 +79,7 @@ docs/             este documento
 | Validação      | Zod 4 (mensagens em português)                                                    | mesmo schema valida API e formulários; gera a documentação OpenAPI                          |
 | Login          | sessão opaca em cookie httpOnly, hash do token no banco, senha Argon2id           | revogável a qualquer momento; sem token exposto ao JavaScript                               |
 | Testes         | Vitest + Testcontainers + Supertest                                               | regras testadas contra Postgres real                                                        |
-| Interface      | React + Vite + TanStack Query + componentes prontos                               | a partir da Fase 2                                                                          |
+| Interface      | React 19 + Vite + Mantine 9 + TanStack Query + React Router                       | componentes prontos com tema padrão (decisão 6); mesma origem da API, sem CORS              |
 | Infra          | pnpm workspaces, Docker Compose (dev), Dockerfile (produção), GitHub Actions (CI) | ambiente reproduzível, pronto para nuvem                                                    |
 
 Convenções: nomes de tabelas/colunas em português sem acento (snake_case no banco, camelCase no código);
@@ -118,12 +118,16 @@ fornecedores        id, empresa_id, razao_social, nome_fantasia, documento(CPF/C
                     telefone, whatsapp, email, cep, logradouro, numero, complemento, bairro, cidade, uf,
                     observacoes, ativo
 
-── Produtos ──────────────────────────────────────────────── Fase 2 ⏳
-produtos            id, empresa_id, categoria_id(tipo), marca_id, material_id, nome, descricao, preco_padrao, ncm, ativo
-variacoes (SKU)     id, produto_id, sku(único/empresa), cor_id, preco_venda, ativo
-codigos_barras      id, variacao_id, codigo(único/empresa), tipo(FABRICANTE|INTERNO)
+── Produtos ──────────────────────────────────────────────── Fase 2 ✅
+produtos            id, empresa_id, categoria_id, tipo_id(da categoria), marca_id, material_id, nome, descricao,
+                    preco_venda(padrão), ncm, ativo
+variacoes (SKU)     id, empresa_id, produto_id, sku(único/empresa), cor_id, complemento, preco_venda(vazio=segue
+                    o produto), ativo
+codigos_barras      id, empresa_id, produto_id, variacao_id, codigo, tipo(FABRICANTE|INTERNO)
+                    (repetido só entre variações do mesmo produto; nunca em outro produto)
 compatibilidades    id, variacao_id, modelo_aparelho_id OU conector_id (exatamente um)
-produtos_fornecedores produto_id, fornecedor_id, principal(máx. 1 por produto)
+produtos_fornecedores produto_id, fornecedor_id, principal(máx. 1 por produto), codigo_fornecedor
+alvos_compatibilidade (view) expande conector → todos os modelos com aquele conector, para a busca
 
 ── Estoque ───────────────────────────────────────────────── Fase 3 ⏳
 estoques            loja_id + variacao_id, quantidade, minimo, maximo, custo_medio, ultimo_custo, localizacao
@@ -276,6 +280,23 @@ A matriz vive em `packages/shared/src/permissoes.ts`. O limite de desconto do ve
   CPF ou CNPJ válido (inclusive o CNPJ alfanumérico) e único na empresa. Tipo de pessoa é derivado
   do documento, não guardado.
 - 2026-12-08 — Fase 1 concluída (ver seção 10).
+- 2026-12-10 — Preço: o produto tem um preço padrão e cada variação pode ter um preço próprio
+  (vazio = segue o produto). Mudar o preço do produto muda todas as variações sem preço próprio.
+- 2026-12-10 — A categoria manda nas variações: `usa_cor` exige cor (e proíbe quando falso);
+  `exige_compatibilidade` exige ao menos um modelo ou conector. Duas variações ativas do mesmo
+  produto não podem ter a mesma combinação (cor + complemento + aparelhos).
+- 2026-12-10 — Compatibilidade por conector (cabos, carregadores): vale para todo modelo que usa
+  aquele conector, inclusive lançamentos futuros, sem recadastrar o produto.
+- 2026-12-10 — Código de barras pode se repetir entre variações do mesmo produto (fabricante que
+  usa um código para todas as cores), mas nunca em outro produto (constraint EXCLUDE no banco).
+  Código interno: EAN-13 com prefixo "20" (faixa de uso interno) + sequência + dígito verificador.
+- 2026-12-10 — SKU sugerido no padrão PRODUTO-APARELHO-COR-COMPLEMENTO (ex.: CAI-IP15PM-PRT); se
+  já existir, recebe -2, -3… O SKU pode ser digitado e editado.
+- 2026-12-10 — Busca do catálogo: cada palavra precisa aparecer no produto/SKU ou num mesmo
+  aparelho compatível. Assim "capinha iphone 15" não traz uma capinha de "iPhone 12 + Galaxy A15".
+  SKU e código de barras exatos também são encontrados.
+- 2026-12-10 — Em produção a API serve a interface (variável `WEB_DIST`): uma imagem, uma origem.
+- 2026-12-10 — Fase 2 concluída (ver seção 10).
 
 ---
 
@@ -327,3 +348,36 @@ Consultas exigem `catalogo.consultar` (todos os perfis); alterações e forneced
 
 Atualizar o catálogo padrão: editar `catalogo-aparelhos.ts` (nunca mudar o `codigo` de um item
 existente) e rodar `pnpm db:migrate`.
+
+### Fase 2 — Produtos e interface ✅ (2026-12-10)
+
+Entregue:
+
+- **Produtos e variações (SKU)** com preço padrão e preço próprio por variação, cor, complemento
+  ("1 metro", "20W"), aparelhos compatíveis (modelos ou conectores), vários códigos de barras e
+  geração de código interno. Fornecedores do produto, com um principal e o código no fornecedor.
+- **Gerador de grade**: escolhe modelos × cores (e conectores) e cria todos os SKUs de uma vez,
+  com sugestão de SKU. Um SKU pode servir a vários modelos ("um SKU para todos").
+- **Consulta do catálogo** por texto livre ("capinha iphone 13", "pelicula s24u", SKU ou código
+  de barras) e por filtros (categoria, tipo, marca/modelo de aparelho, cor, marca do acessório,
+  fornecedor). Os dois exemplos do escopo funcionam e estão cobertos por teste automatizado.
+- **Interface**: login, troca de loja e senha, consulta (com versão para celular), produtos
+  (lista, cadastro com grade, detalhe, edição de variações), fornecedores, categorias e tipos,
+  aparelhos (modelos próprios e apelidos), marcas, cores e materiais.
+
+Rotas novas (`/api/v1`): `GET|POST produtos` · `GET|PATCH produtos/:id` ·
+`POST produtos/:id/variacoes` · `GET variacoes` (consulta) · `GET|PATCH variacoes/:id` ·
+`POST variacoes/:id/codigo-interno`.
+
+Testes: integração da API (produtos, grade, regras, busca, isolamento entre empresas),
+unidade do pacote compartilhado e da interface, e um teste de ponta a ponta no navegador
+(`pnpm e2e`, com o ambiente de desenvolvimento rodando) que cadastra pela grade e confere as
+consultas do escopo.
+
+Limitações conhecidas:
+
+- A busca usa `ILIKE` sem índice de trigramas; suficiente para dezenas de milhares de SKUs.
+  Criar índice `pg_trgm` se a consulta ficar lenta.
+- Telas de usuários, lojas e configurações da empresa ainda não existem (a API já tem as rotas).
+- A lista de fornecedores nos seletores traz os 100 primeiros (ordem alfabética).
+- A coluna de estoque na consulta chega na Fase 3.

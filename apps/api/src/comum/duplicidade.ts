@@ -18,6 +18,12 @@ export const MENSAGENS_DUPLICIDADE = {
   cores_empresa_nome_uk: 'Já existe uma cor com este nome.',
   materiais_empresa_nome_uk: 'Já existe um material com este nome.',
   fornecedores_empresa_documento_uk: 'Já existe um fornecedor com este CPF/CNPJ.',
+  variacoes_empresa_sku_uk: 'Já existe uma variação com este SKU.',
+  codigos_barras_variacao_codigo_uk: 'Código de barras repetido na variação.',
+  codigos_barras_outro_produto_ex: 'Este código de barras já está em outro produto.',
+  compatibilidades_variacao_modelo_uk: 'Modelo repetido na compatibilidade.',
+  compatibilidades_variacao_conector_uk: 'Conector repetido na compatibilidade.',
+  produtos_fornecedores_principal_uk: 'O produto já tem um fornecedor principal.',
 } as const satisfies Record<string, string>;
 
 export type IndiceUnico = keyof typeof MENSAGENS_DUPLICIDADE;
