@@ -19,10 +19,15 @@ import {
   IconBox,
   IconBrush,
   IconCategory,
+  IconChecklist,
   IconChevronDown,
+  IconClipboardList,
   IconDeviceMobile,
+  IconFileSpreadsheet,
   IconLogout,
   IconPackage,
+  IconPackageExport,
+  IconPackageImport,
   IconSearch,
   IconStack2,
   IconTag,
@@ -49,6 +54,39 @@ const PRINCIPAIS: Item[] = [
     rotulo: 'Fornecedores',
     icone: IconTruck,
     permissao: 'cadastros.gerenciar',
+  },
+];
+
+const ESTOQUE: Item[] = [
+  {
+    para: '/estoque/entradas',
+    rotulo: 'Entradas',
+    icone: IconPackageImport,
+    permissao: 'estoque.consultar',
+  },
+  {
+    para: '/estoque/saidas',
+    rotulo: 'Saídas',
+    icone: IconPackageExport,
+    permissao: 'estoque.consultar',
+  },
+  {
+    para: '/estoque/inventarios',
+    rotulo: 'Inventários',
+    icone: IconClipboardList,
+    permissao: 'estoque.consultar',
+  },
+  {
+    para: '/estoque/importar',
+    rotulo: 'Importar planilha',
+    icone: IconFileSpreadsheet,
+    permissao: 'estoque.movimentar',
+  },
+  {
+    para: '/estoque/conferencia',
+    rotulo: 'Conferência',
+    icone: IconChecklist,
+    permissao: 'estoque.movimentar',
   },
 ];
 
@@ -161,6 +199,10 @@ export function Shell() {
 
       <AppShell.Navbar p="xs">
         {PRINCIPAIS.filter((i) => pode(i.permissao)).map(link)}
+        <Text size="xs" fw={700} c="dimmed" tt="uppercase" mt="md" mb={4} px="sm">
+          Estoque
+        </Text>
+        {ESTOQUE.filter((i) => pode(i.permissao)).map(link)}
         <Text size="xs" fw={700} c="dimmed" tt="uppercase" mt="md" mb={4} px="sm">
           Cadastros
         </Text>

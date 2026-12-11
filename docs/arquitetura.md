@@ -7,18 +7,18 @@ Aprovado em 2026-12-08. Alterações de rumo devem ser registradas na seção "R
 
 ## 1. Decisões aprovadas
 
-| #   | Tema          | Decisão                                                                                                                      |
-| --- | ------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Uso           | Modelo preparado para várias empresas e lojas desde o início (hoje: 1 empresa, 1 loja)                                       |
-| 2   | Catálogo      | **Produto** (a linha) → **Variações/SKU** (cor + compatibilidade + preço + código de barras + estoque), com gerador de grade |
-| 3   | Classificação | Dois níveis: **Categoria** (Capinhas) → **Tipo** (Anti Impacto, Carteira…)                                                   |
-| 4   | Margem        | Sempre calculada, nunca digitada. Exibir margem sobre o preço (principal) e markup sobre o custo                             |
-| 5   | Linguagem     | TypeScript                                                                                                                   |
-| 6   | Interface     | Telas funcionais simples a partir da Fase 2, com componentes prontos e tema padrão (sem trabalho de identidade visual)       |
-| 7   | Fiscal        | Fora da primeira versão; campos fiscais (NCM etc.) previstos no modelo                                                       |
-| 8   | Hospedagem    | Nuvem                                                                                                                        |
-| 9   | Dados atuais  | **Pendente** — definir antes da Fase 3 (formato da importação de saldo inicial)                                              |
-| 10  | Permissões    | Cancelar venda e autorizar estoque negativo: gerente/admin. Vendedor dá até 10% de desconto; acima disso, gerente/admin      |
+| #   | Tema          | Decisão                                                                                                                                  |
+| --- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Uso           | Modelo preparado para várias empresas e lojas desde o início (hoje: 1 empresa, 1 loja)                                                   |
+| 2   | Catálogo      | **Produto** (a linha) → **Variações/SKU** (cor + compatibilidade + preço + código de barras + estoque), com gerador de grade             |
+| 3   | Classificação | Dois níveis: **Categoria** (Capinhas) → **Tipo** (Anti Impacto, Carteira…)                                                               |
+| 4   | Margem        | Sempre calculada, nunca digitada. Exibir margem sobre o preço (principal) e markup sobre o custo                                         |
+| 5   | Linguagem     | TypeScript                                                                                                                               |
+| 6   | Interface     | Telas funcionais simples a partir da Fase 2, com componentes prontos e tema padrão (sem trabalho de identidade visual)                   |
+| 7   | Fiscal        | Fora da primeira versão; campos fiscais (NCM etc.) previstos no modelo                                                                   |
+| 8   | Hospedagem    | Nuvem                                                                                                                                    |
+| 9   | Dados atuais  | Planilha (Excel/CSV, inclusive exportada de outro sistema): importador com conferência antes de gravar; contagem inicial para o restante |
+| 10  | Permissões    | Cancelar venda e autorizar estoque negativo: gerente/admin. Vendedor dá até 10% de desconto; acima disso, gerente/admin                  |
 
 ---
 
@@ -129,13 +129,18 @@ compatibilidades    id, variacao_id, modelo_aparelho_id OU conector_id (exatamen
 produtos_fornecedores produto_id, fornecedor_id, principal(máx. 1 por produto), codigo_fornecedor
 alvos_compatibilidade (view) expande conector → todos os modelos com aquele conector, para a busca
 
-── Estoque ───────────────────────────────────────────────── Fase 3 ⏳
+── Estoque ───────────────────────────────────────────────── Fase 3 ✅
 estoques            loja_id + variacao_id, quantidade, minimo, maximo, custo_medio, ultimo_custo, localizacao
-movimentacoes       id, loja_id, variacao_id, tipo, quantidade(±), custo_unitario, saldo_apos, custo_medio_apos,
-                    origem_tipo, origem_id, origem_item_id, estorna_id, autorizado_por, usuario_id, ocorrido_em (somente INSERT)
-entradas(+itens)    loja, fornecedor, numero_nf, data_documento, status, pedido_compra_id(futuro)
-saidas(+itens)      loja, motivo, fornecedor(se devolução), data_documento, status
-inventarios(+itens) loja, status, qtd_sistema, qtd_contada
+                    (custos em centavos com 4 casas: numeric(14,4), para a média não perder precisão)
+movimentacoes       id, loja_id, variacao_id, tipo(ENTRADA|SAIDA|AJUSTE|ESTORNO|VENDA), quantidade(±),
+                    custo_unitario, saldo_apos, custo_medio_apos, origem_tipo, origem_id, origem_item_id,
+                    estorna_id(único), autorizado_por, usuario_id, ocorrido_em (somente INSERT, por gatilho)
+entradas(+itens)    loja, numero(por loja), fornecedor, numero_nf, data_documento, status, cancelamento,
+                    pedido_compra_id(futuro); itens: quantidade, custo_unitario
+saidas(+itens)      loja, numero(por loja), motivo, fornecedor(se devolução), status, cancelamento
+inventarios(+itens) loja, numero(por loja), descricao, origem(MANUAL|IMPORTACAO), status(ABERTO|FINALIZADO|
+                    CANCELADO); itens: qtd_contada, custo_unitario(opcional), qtd_sistema(na finalização)
+sequencias_documentos loja + tipo → último número (entradas, saídas, inventários; vendas na Fase 4)
 
 ── Vendas ────────────────────────────────────────────────── Fase 4 ⏳
 formas_pagamento    id, empresa_id, nome, tipo(DINHEIRO|PIX|DEBITO|CREDITO|OUTROS), ativo
@@ -297,6 +302,31 @@ A matriz vive em `packages/shared/src/permissoes.ts`. O limite de desconto do ve
   SKU e código de barras exatos também são encontrados.
 - 2026-12-10 — Em produção a API serve a interface (variável `WEB_DIST`): uma imagem, uma origem.
 - 2026-12-10 — Fase 2 concluída (ver seção 10).
+- 2026-12-11 — Decisão 9: os dados atuais chegam por planilha (Excel ou CSV, também a exportada de
+  outro sistema). A Fase 3 terá um importador que mostra o resultado linha a linha (o que será
+  criado, o que já existe, o que tem erro) antes de gravar, e lança as quantidades como carga
+  inicial do estoque, com o custo quando a planilha tiver. O que não vier na planilha entra pela
+  contagem inicial.
+- 2026-12-11 — Um único ponto altera saldos (`EstoqueService.movimentar`): cria a linha de saldo
+  se faltar, trava os saldos em ordem de SKU (`SELECT … FOR UPDATE`), calcula saldo e custo médio,
+  grava as movimentações e atualiza o saldo só se ele ainda for o lido. Movimentações não aceitam
+  UPDATE/DELETE (gatilho), e o banco recusa saída que deixa saldo negativo sem `autorizado_por`.
+- 2026-12-11 — Entradas e saídas são confirmadas ao gravar (sem rascunho) e numeradas por loja.
+  Cancelar gera um estorno por item, ligado à movimentação original: cancelar entrada tira as
+  unidades e desfaz o efeito no custo médio; cancelar saída devolve as unidades pelo custo com que
+  saíram. Se o cancelamento deixar saldo negativo (a mercadoria já foi vendida), exige autorização.
+- 2026-12-11 — Inventário pode ser parcial: só os itens contados são ajustados. A diferença é
+  calculada sobre o saldo no momento de finalizar (vendas durante a contagem não distorcem).
+  Unidades que sobram entram pelo custo informado na contagem ou, sem ele, pelo custo médio.
+- 2026-12-11 — Importação de planilha: a interface lê o arquivo (.xlsx com `read-excel-file`, CSV
+  com `papaparse`, inclusive CSV em Windows-1252 do Excel) e manda as linhas em JSON (até 5.000).
+  A simulação executa tudo numa transação e desfaz no fim, então mostra exatamente o que seria
+  criado, com os SKUs sugeridos e os mesmos erros do cadastro manual. Com qualquer erro, nada é
+  gravado. A linha corresponde a um item existente pelo SKU, pelo código de barras (se for de um
+  item só) ou por produto + categoria + cor/complemento/aparelhos; item existente só tem o
+  estoque atualizado. As quantidades viram um inventário de origem IMPORTACAO com os itens cujo
+  saldo muda — reimportar a mesma planilha não altera nada.
+- 2026-12-11 — Fase 3 concluída (ver seção 10).
 
 ---
 
@@ -380,4 +410,46 @@ Limitações conhecidas:
   Criar índice `pg_trgm` se a consulta ficar lenta.
 - Telas de usuários, lojas e configurações da empresa ainda não existem (a API já tem as rotas).
 - A lista de fornecedores nos seletores traz os 100 primeiros (ordem alfabética).
-- A coluna de estoque na consulta chega na Fase 3.
+
+### Fase 3 — Estoque ✅ (2026-12-11)
+
+Entregue:
+
+- **Saldo por loja e SKU** com custo médio ponderado (C1), último custo, mínimo, máximo e local na
+  loja. A consulta do catálogo mostra o saldo da loja ativa e filtra por com/sem estoque/negativo;
+  o custo só aparece para gerente e administrador.
+- **Entradas** (fornecedor, nota, data da nota, custo por item) e **saídas** que não são venda
+  (avaria, perda, uso interno, brinde, devolução ao fornecedor), com leitor de código de barras,
+  bloqueio de saldo negativo e autorização registrada (E4), e **cancelamento por estorno** (E7).
+- **Inventário** com contagem por leitura (cada leitura soma 1) ou digitada, contagem parcial,
+  revisão das diferenças e ajuste na finalização.
+- **Extrato** de cada SKU (origem, quantidade, saldo após, custo, quem fez, quem autorizou) e
+  **conferência** que compara cada saldo com a soma do histórico (E3).
+- **Importação de planilha** (Excel ou CSV) para a carga inicial: reconhece as colunas pelos
+  títulos usuais, confere linha a linha antes de gravar e oferece uma planilha modelo.
+
+Rotas novas (`/api/v1`): `GET|PATCH estoque/variacoes/:id` (saldos por loja; mínimo, máximo e
+local) · `GET estoque/variacoes/:id/movimentacoes` (extrato) · `GET estoque/conferencia` ·
+`GET|POST entradas` · `GET entradas/:id` · `POST entradas/:id/cancelar` · `GET|POST saidas` ·
+`GET saidas/:id` · `POST saidas/:id/cancelar` · `GET|POST inventarios` · `GET inventarios/:id` ·
+`PUT inventarios/:id/itens` · `DELETE inventarios/:id/itens/:variacaoId` ·
+`POST inventarios/:id/finalizar` · `POST inventarios/:id/cancelar` · `POST importacoes/simular` ·
+`POST importacoes`. Operações de estoque usam a loja escolhida na sessão (sem loja:
+`LOJA_NAO_SELECIONADA`).
+
+Testes: regras de custo (unidade), entradas/saídas/cancelamentos/inventário/extrato/conferência
+(integração), concorrência — saídas simultâneas nunca passam do saldo, documentos com os mesmos
+SKUs em ordens opostas não travam, 80 transações paralelas direto no núcleo do estoque mantêm
+saldo = soma das movimentações (o teste falha se a trava for removida) —, importação (inclusive
+5.000 linhas) e dois testes de ponta a ponta no navegador.
+
+Limitações conhecidas:
+
+- O número do documento é reservado por loja e tipo, então duas entradas (ou duas saídas) da
+  mesma loja são gravadas uma de cada vez. Para o movimento de uma loja de acessórios é
+  imperceptível; revisar se o volume crescer muito.
+- A importação não altera preço nem dados de itens que já existem (só o estoque) e não lê o
+  formato antigo .xls (salvar como .xlsx ou CSV).
+- A conferência percorre todos os saldos da empresa; para centenas de milhares de SKUs, agendar
+  fora do horário de movimento.
+- Edição em massa de mínimo/máximo fica para a Fase 5 (reposição).

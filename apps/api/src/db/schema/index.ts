@@ -4,3 +4,4 @@ export * from './aparelhos.js';
 export * from './cadastros.js';
 export * from './fornecedores.js';
 export * from './produtos.js';
+export * from './estoque.js';

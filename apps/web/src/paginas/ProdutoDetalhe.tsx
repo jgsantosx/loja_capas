@@ -20,6 +20,7 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { api, mensagemDeErro } from '../api/cliente';
 import { avisarErro, useMutacao } from '../componentes/avisos';
+import { PainelEstoque } from '../componentes/PainelEstoque';
 import { usePode } from '../sessao/sessao';
 import { textoCompatibilidades } from './Catalogo';
 import {
@@ -44,6 +45,7 @@ export function ProdutoDetalhe() {
   const [editando, setEditando] = useState(false);
   const [adicionando, setAdicionando] = useState(false);
   const [variacao, setVariacao] = useState<VariacaoDto | null>(null);
+  const [estoqueDe, setEstoqueDe] = useState<VariacaoDto | null>(null);
   const consulta = useQuery({
     queryKey: ['produto', id],
     queryFn: () => api<ProdutoDto>(`/produtos/${id}`),
@@ -122,7 +124,7 @@ export function ProdutoDetalhe() {
               </Button>
             )}
           </Group>
-          <Table.ScrollContainer minWidth={760}>
+          <Table.ScrollContainer minWidth={840}>
             <Table highlightOnHover verticalSpacing="xs">
               <Table.Thead>
                 <Table.Tr>
@@ -131,6 +133,7 @@ export function ProdutoDetalhe() {
                   <Table.Th>Compatível com</Table.Th>
                   <Table.Th>Códigos de barras</Table.Th>
                   <Table.Th ta="right">Preço</Table.Th>
+                  <Table.Th ta="right">Estoque</Table.Th>
                   <Table.Th />
                 </Table.Tr>
               </Table.Thead>
@@ -168,6 +171,17 @@ export function ProdutoDetalhe() {
                         </Text>
                       )}
                     </Table.Td>
+                    <Table.Td ta="right">
+                      <Button
+                        size="compact-sm"
+                        variant="subtle"
+                        color={v.estoque && v.estoque.quantidade <= 0 ? 'red' : undefined}
+                        onClick={() => setEstoqueDe(v)}
+                        aria-label={`Estoque de ${v.sku}`}
+                      >
+                        {v.estoque ? v.estoque.quantidade : 'ver'}
+                      </Button>
+                    </Table.Td>
                     <Table.Td>
                       {pode && (
                         <Button size="compact-xs" variant="subtle" onClick={() => setVariacao(v)}>
@@ -198,6 +212,14 @@ export function ProdutoDetalhe() {
         size="90rem"
       >
         {adicionando && <AdicionarVariacoes produto={p} aoConcluir={() => setAdicionando(false)} />}
+      </Modal>
+      <Modal
+        opened={estoqueDe !== null}
+        onClose={() => setEstoqueDe(null)}
+        title={`Estoque — ${estoqueDe?.sku ?? ''}`}
+        size="xl"
+      >
+        {estoqueDe && <PainelEstoque variacaoId={estoqueDe.id} />}
       </Modal>
       <Modal
         opened={variacao !== null}

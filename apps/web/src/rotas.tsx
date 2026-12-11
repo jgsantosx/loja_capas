@@ -4,6 +4,11 @@ import { mensagemDeErro } from './api/cliente';
 import { Shell } from './componentes/Shell';
 import { Aparelhos } from './paginas/Aparelhos';
 import { Catalogo } from './paginas/Catalogo';
+import { Conferencia } from './paginas/estoque/Conferencia';
+import { EntradaDetalhe, EntradaNova, Entradas } from './paginas/estoque/Entradas';
+import { Importar } from './paginas/estoque/Importar';
+import { InventarioDetalhe, Inventarios } from './paginas/estoque/Inventarios';
+import { SaidaDetalhe, SaidaNova, Saidas } from './paginas/estoque/Saidas';
 import { Categorias } from './paginas/Categorias';
 import { Fornecedores } from './paginas/Fornecedores';
 import { ListaSimples } from './paginas/ListaSimples';
@@ -77,6 +82,16 @@ export function criarRotas() {
             { path: 'produtos', element: <Produtos /> },
             { path: 'produtos/novo', element: <ProdutoNovo /> },
             { path: 'produtos/:id', element: <ProdutoDetalhe /> },
+            { path: 'estoque/entradas', element: <Entradas /> },
+            { path: 'estoque/entradas/nova', element: <EntradaNova /> },
+            { path: 'estoque/entradas/:id', element: <EntradaDetalhe /> },
+            { path: 'estoque/saidas', element: <Saidas /> },
+            { path: 'estoque/saidas/nova', element: <SaidaNova /> },
+            { path: 'estoque/saidas/:id', element: <SaidaDetalhe /> },
+            { path: 'estoque/inventarios', element: <Inventarios /> },
+            { path: 'estoque/inventarios/:id', element: <InventarioDetalhe /> },
+            { path: 'estoque/importar', element: <Importar /> },
+            { path: 'estoque/conferencia', element: <Conferencia /> },
             { path: 'fornecedores', element: <Fornecedores /> },
             { path: 'cadastros/categorias', element: <Categorias /> },
             { path: 'cadastros/aparelhos', element: <Aparelhos /> },

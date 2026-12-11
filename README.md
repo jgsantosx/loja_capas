@@ -3,9 +3,11 @@
 Gestão de estoque para lojas de capinhas, películas e acessórios de celular.
 Arquitetura, modelo de dados, regras de negócio e fases: [docs/arquitetura.md](docs/arquitetura.md).
 
-**Status:** Fases 0 (Fundação), 1 (Cadastros base) e 2 (Produtos e interface) concluídas: login,
-perfis, empresa/lojas, usuários, auditoria, catálogo de aparelhos, cadastros, fornecedores, produtos
-com variações (SKU) e gerador de grade, códigos de barras, consulta do catálogo e as primeiras telas.
+**Status:** Fases 0 (Fundação), 1 (Cadastros base), 2 (Produtos e interface) e 3 (Estoque)
+concluídas: login, perfis, empresa/lojas, usuários, auditoria, catálogo de aparelhos, cadastros,
+fornecedores, produtos com variações (SKU) e gerador de grade, códigos de barras, consulta do
+catálogo com saldo da loja, entradas, saídas, inventário, extrato, conferência e importação de
+planilha (Excel/CSV) para a carga inicial.
 
 ## Requisitos
 
@@ -36,7 +38,7 @@ Faça `POST /api/v1/auth/login` por lá: o cookie de sessão fica no navegador e
 | Comando                          | O que faz                                                                                                          |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `pnpm test`                      | Testes do pacote compartilhado, da interface e da API (a API sobe um PostgreSQL 18 descartável via Testcontainers) |
-| `pnpm e2e`                       | Teste de ponta a ponta no Google Chrome; precisa do `pnpm dev` rodando e do banco com seed                         |
+| `pnpm e2e`                       | Testes de ponta a ponta no Google Chrome; precisam do `pnpm dev` rodando e do banco com seed                       |
 | `pnpm dev:api` / `pnpm dev:web`  | Só a API / só a interface                                                                                          |
 | `pnpm lint` / `pnpm format`      | ESLint / Prettier                                                                                                  |
 | `pnpm typecheck`                 | Checagem de tipos de todo o monorepo                                                                               |
@@ -54,12 +56,13 @@ Para rodar os testes contra um PostgreSQL já existente em vez do Testcontainers
 apps/api           API NestJS (ESM)
   src/comum        erros, validação Zod → OpenAPI, contexto da requisição
   src/db           schema Drizzle, conexão, migrador
-  src/modulos      auth, usuarios, organizacao, auditoria, aparelhos, cadastros, fornecedores, produtos
+  src/modulos      auth, usuarios, organizacao, auditoria, aparelhos, cadastros, fornecedores, produtos,
+                   estoque (saldos, entradas, saídas, inventário, importação)
   drizzle/         migrações SQL versionadas
   test/            testes de integração (HTTP + banco real)
 apps/web           interface React + Mantine (Vite)
   src/paginas      telas; src/componentes peças reutilizadas; src/api chamadas à API
-  e2e/             teste de ponta a ponta (Playwright)
+  e2e/             testes de ponta a ponta (Playwright)
 packages/shared    schemas Zod, tipos, permissões, preços, SKU, validação de CPF/CNPJ (API e interface)
 docs/              arquitetura e decisões
 ```

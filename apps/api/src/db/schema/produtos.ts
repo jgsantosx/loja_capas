@@ -91,6 +91,7 @@ export const variacoes = pgTable(
     }),
     uniqueIndex('variacoes_empresa_sku_uk').on(t.empresaId, t.sku),
     unique('variacoes_id_produto_empresa_uk').on(t.id, t.produtoId, t.empresaId),
+    unique('variacoes_id_empresa_uk').on(t.id, t.empresaId),
     index('variacoes_produto_idx').on(t.produtoId),
     index('variacoes_cor_idx').on(t.corId),
     check('variacoes_sku_ck', sql`sku ~ '^[A-Z0-9][A-Z0-9._/-]{0,39}$'`),

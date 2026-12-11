@@ -14,3 +14,5 @@ export * from './fornecedores.js';
 export * from './precos.js';
 export * from './sku.js';
 export * from './produtos.js';
+export * from './estoque.js';
+export * from './importacao.js';

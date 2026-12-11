@@ -31,6 +31,7 @@ import {
   cat,
   comoCodigo,
   consultaItens,
+  opcoesEstoque,
   palavrasDaBusca,
   paraVariacaoDto,
   tp,
@@ -189,7 +190,9 @@ export class ProdutosService {
 
     const [vinculos, linhasVariacoes] = await Promise.all([
       this.fornecedoresDo(executor, id),
-      consultaItens(executor).where(eq(variacoes.produtoId, id)).orderBy(asc(variacoes.sku)),
+      consultaItens(executor, ctx.lojaId)
+        .where(eq(variacoes.produtoId, id))
+        .orderBy(asc(variacoes.sku)),
     ]);
     return {
       id: p.id,
@@ -208,7 +211,7 @@ export class ProdutosService {
       ncm: p.ncm,
       ativo: p.ativo,
       fornecedores: vinculos,
-      variacoes: linhasVariacoes.map(paraVariacaoDto),
+      variacoes: linhasVariacoes.map((l) => paraVariacaoDto(l, opcoesEstoque(ctx))),
       criadoEm: p.criadoEm.toISOString(),
     };
   }
@@ -217,46 +220,53 @@ export class ProdutosService {
 
   /** Cria o produto já com fornecedores e variações (ex.: a grade montada na tela), tudo ou nada. */
   async criar(ctx: Contexto, dados: CriarProduto): Promise<ProdutoDto> {
-    return this.banco.transaction(async (tx) => {
-      const categoria = await this.validarClassificacao(tx, ctx, dados);
-      await this.validarFornecedores(tx, ctx, dados.fornecedores, []);
-      const [criado] = await tx
-        .insert(produtos)
-        .values({
-          empresaId: ctx.empresaId,
-          nome: dados.nome,
-          categoriaId: dados.categoriaId,
-          tipoId: dados.tipoId,
-          marcaId: dados.marcaId,
-          materialId: dados.materialId,
-          descricao: dados.descricao,
-          precoVenda: dados.precoVenda,
-          ncm: dados.ncm,
-        })
-        .returning({ id: produtos.id });
-      const id = criado!.id;
-      await this.gravarFornecedores(tx, id, dados.fornecedores);
-      await this.variacoes.inserir(
-        tx,
-        ctx,
-        {
-          id,
-          nome: dados.nome,
-          categoriaNome: categoria.nome,
-          exigeCompatibilidade: categoria.exigeCompatibilidade,
-          usaCor: categoria.usaCor,
-        },
-        dados.variacoes,
-      );
-      const dto = await this.obter(ctx, id, tx);
-      await this.auditoria.registrar(tx, ctx, {
-        entidade: 'produto',
-        entidadeId: id,
-        acao: 'CRIAR',
-        depois: { ...camposAuditaveis(dto), variacoes: dto.variacoes.length },
-      });
-      return dto;
+    return this.banco.transaction(async (tx) => (await this.criarEm(tx, ctx, dados)).produto);
+  }
+
+  /** Cria o produto na transação de quem chama (usado também pela importação de planilha). */
+  async criarEm(
+    tx: Executor,
+    ctx: Contexto,
+    dados: CriarProduto,
+  ): Promise<{ produto: ProdutoDto; variacaoIds: string[] }> {
+    const categoria = await this.validarClassificacao(tx, ctx, dados);
+    await this.validarFornecedores(tx, ctx, dados.fornecedores, []);
+    const [criado] = await tx
+      .insert(produtos)
+      .values({
+        empresaId: ctx.empresaId,
+        nome: dados.nome,
+        categoriaId: dados.categoriaId,
+        tipoId: dados.tipoId,
+        marcaId: dados.marcaId,
+        materialId: dados.materialId,
+        descricao: dados.descricao,
+        precoVenda: dados.precoVenda,
+        ncm: dados.ncm,
+      })
+      .returning({ id: produtos.id });
+    const id = criado!.id;
+    await this.gravarFornecedores(tx, id, dados.fornecedores);
+    const variacaoIds = await this.variacoes.inserir(
+      tx,
+      ctx,
+      {
+        id,
+        nome: dados.nome,
+        categoriaNome: categoria.nome,
+        exigeCompatibilidade: categoria.exigeCompatibilidade,
+        usaCor: categoria.usaCor,
+      },
+      dados.variacoes,
+    );
+    const dto = await this.obter(ctx, id, tx);
+    await this.auditoria.registrar(tx, ctx, {
+      entidade: 'produto',
+      entidadeId: id,
+      acao: 'CRIAR',
+      depois: { ...camposAuditaveis(dto), variacoes: dto.variacoes.length },
     });
+    return { produto: dto, variacaoIds };
   }
 
   async atualizar(ctx: Contexto, id: string, dados: AtualizarProduto): Promise<ProdutoDto> {
@@ -322,10 +332,20 @@ export class ProdutosService {
   /** Acrescenta variações (ex.: modelos novos de aparelho) a um produto existente. */
   async adicionarVariacoes(ctx: Contexto, id: string, dados: CriarVariacoes): Promise<ProdutoDto> {
     return this.banco.transaction(async (tx) => {
-      const base = await this.variacoes.travarProduto(tx, ctx, id);
-      await this.variacoes.inserir(tx, ctx, base, dados.variacoes);
+      await this.adicionarVariacoesEm(tx, ctx, id, dados.variacoes);
       return this.obter(ctx, id, tx);
     });
+  }
+
+  /** Acrescenta variações na transação de quem chama; devolve os ids criados, em ordem. */
+  async adicionarVariacoesEm(
+    tx: Executor,
+    ctx: Contexto,
+    id: string,
+    variacoes: CriarVariacoes['variacoes'],
+  ): Promise<string[]> {
+    const base = await this.variacoes.travarProduto(tx, ctx, id);
+    return this.variacoes.inserir(tx, ctx, base, variacoes);
   }
 
   /* ── Auxiliares ──────────────────────────────────────────────────────── */

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { booleanoConsultaSchema, idSchema, paginacaoSchema } from './comum.js';
 import { precoSchema } from './precos.js';
 import { SKU_REGEX } from './sku.js';
+import type { EstoqueResumoDto } from './estoque.js';
 import { opcionalVazio, textoOpcional } from './texto.js';
 
 /*
@@ -155,6 +156,8 @@ export const filtroCatalogoSchema = paginacaoSchema.extend({
   /** Compatível com este modelo (direto ou pelo conector do modelo). */
   modeloAparelhoId: idSchema.optional(),
   conectorId: idSchema.optional(),
+  /** Saldo na loja ativa: COM (> 0), SEM (≤ 0) ou NEGATIVO (< 0). */
+  estoque: z.enum(['COM', 'SEM', 'NEGATIVO']).optional(),
 });
 export type FiltroCatalogo = z.infer<typeof filtroCatalogoSchema>;
 
@@ -195,6 +198,8 @@ export interface VariacaoDto {
   ativo: boolean;
   compatibilidades: CompatibilidadeDto[];
   codigosBarras: CodigoBarrasDto[];
+  /** Saldo na loja ativa da sessão (`null` sem loja escolhida). */
+  estoque: EstoqueResumoDto | null;
 }
 
 export interface FornecedorDoProdutoDto {

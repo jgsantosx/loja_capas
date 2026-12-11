@@ -39,11 +39,12 @@ import {
 import { api, mensagemDeErro } from '../api/cliente';
 import { Paginacao } from '../componentes/Paginacao';
 import { SeletorModelo } from '../componentes/SeletorModelos';
-import { usePode } from '../sessao/sessao';
+import { usePode, useSessaoAtiva } from '../sessao/sessao';
 
 const POR_PAGINA = 50;
 const FILTROS = [
   'busca',
+  'estoque',
   'categoriaId',
   'tipoId',
   'marcaAparelhoId',
@@ -100,6 +101,7 @@ export function Catalogo() {
   const marcasAparelho = useMarcasAparelho();
   const fornecedores = useFornecedoresOpcoes();
   const podeVerFornecedores = usePode('cadastros.gerenciar');
+  const sessao = useSessaoAtiva();
   const categoria = categorias.data?.find((c) => c.id === valor('categoriaId'));
 
   const consulta = useQuery({
@@ -223,6 +225,19 @@ export function Catalogo() {
                   onChange={(v) => alterar({ fornecedorId: v })}
                 />
               )}
+              <Select
+                label="Estoque na loja"
+                placeholder="Todos"
+                clearable
+                data={[
+                  { value: 'COM', label: 'Com estoque' },
+                  { value: 'SEM', label: 'Sem estoque' },
+                  { value: 'NEGATIVO', label: 'Saldo negativo' },
+                ]}
+                value={valor('estoque')}
+                onChange={(v) => alterar({ estoque: v })}
+                disabled={!sessao.lojaAtiva}
+              />
               <Stack justify="flex-end" gap={6}>
                 <Checkbox
                   label="Incluir inativos"
@@ -265,9 +280,12 @@ export function Catalogo() {
                     {(!item.ativo || !item.produto.ativo) && ' · inativo'}
                   </Text>
                 </div>
-                <Text fw={600} style={{ whiteSpace: 'nowrap' }}>
-                  {formatarPreco(item.precoVenda)}
-                </Text>
+                <Stack gap={0} align="flex-end">
+                  <Text fw={600} style={{ whiteSpace: 'nowrap' }}>
+                    {formatarPreco(item.precoVenda)}
+                  </Text>
+                  {item.estoque && <Saldo quantidade={item.estoque.quantidade} sufixo />}
+                </Stack>
               </Group>
             </Paper>
           ))}
@@ -279,7 +297,7 @@ export function Catalogo() {
         </Stack>
       ) : (
         <Paper withBorder>
-          <Table.ScrollContainer minWidth={760}>
+          <Table.ScrollContainer minWidth={840}>
             <Table highlightOnHover verticalSpacing="xs">
               <Table.Thead>
                 <Table.Tr>
@@ -288,6 +306,7 @@ export function Catalogo() {
                   <Table.Th>Cor</Table.Th>
                   <Table.Th>Compatível com</Table.Th>
                   <Table.Th ta="right">Preço</Table.Th>
+                  {sessao.lojaAtiva && <Table.Th ta="right">Estoque</Table.Th>}
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
@@ -338,6 +357,16 @@ export function Catalogo() {
                         {formatarPreco(item.precoVenda)}
                       </Text>
                     </Table.Td>
+                    {item.estoque && (
+                      <Table.Td ta="right">
+                        <Saldo quantidade={item.estoque.quantidade} />
+                        {item.estoque.localizacao && (
+                          <Text size="xs" c="dimmed">
+                            {item.estoque.localizacao}
+                          </Text>
+                        )}
+                      </Table.Td>
+                    )}
                   </Table.Tr>
                 ))}
               </Table.Tbody>
@@ -373,5 +402,15 @@ function AmostraCor({ cor }: { cor: NonNullable<ItemCatalogoDto['cor']> }) {
       />
       <Text size="sm">{cor.nome}</Text>
     </Group>
+  );
+}
+
+/** Saldo na loja: vermelho quando acabou (ou está negativo). */
+function Saldo({ quantidade, sufixo = false }: { quantidade: number; sufixo?: boolean }) {
+  return (
+    <Text size="sm" c={quantidade <= 0 ? 'red' : undefined} fw={quantidade <= 0 ? 600 : undefined}>
+      {quantidade}
+      {sufixo ? ' em estoque' : ''}
+    </Text>
   );
 }

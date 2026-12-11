@@ -25,6 +25,7 @@ import {
   compatibilidades,
   conectores,
   cores,
+  estoques,
   marcas,
   marcasAparelho,
   materiais,
@@ -38,6 +39,8 @@ import {
   comoCodigo,
   condicoesCatalogo,
   consultaItens,
+  juncaoEstoque,
+  opcoesEstoque,
   paraItemCatalogo,
   tp,
   VARIACAO_ID,
@@ -69,7 +72,7 @@ interface Referencias {
   conectores: Map<string, { nome: string }>;
 }
 
-const alvoDe = (c: CompatibilidadeEntrada) =>
+export const alvoDe = (c: CompatibilidadeEntrada) =>
   'modeloAparelhoId' in c ? `m:${c.modeloAparelhoId}` : `c:${c.conectorId}`;
 
 function unicos<T>(itens: T[], chave: (t: T) => string): T[] {
@@ -83,7 +86,10 @@ function unicos<T>(itens: T[], chave: (t: T) => string): T[] {
 }
 
 /** Duas variações ativas do mesmo produto não podem ter a mesma cor + complemento + aparelhos. */
-function chaveCombinacao(e: Pick<EstadoVariacao, 'corId' | 'complemento'>, alvos: string[]) {
+export function chaveCombinacao(
+  e: { corId: string | null; complemento: string | null },
+  alvos: string[],
+) {
   return [e.corId ?? '-', normalizarChave(e.complemento ?? ''), [...alvos].sort().join(',')].join(
     '|',
   );
@@ -116,7 +122,7 @@ export class VariacoesService {
       asc(variacoes.sku),
     ];
     const [linhas, [contagem]] = await Promise.all([
-      consultaItens(this.banco)
+      consultaItens(this.banco, ctx.lojaId)
         .where(onde)
         .orderBy(...ordem)
         .limit(filtro.porPagina)
@@ -130,10 +136,12 @@ export class VariacoesService {
         .leftJoin(marcas, eq(marcas.id, produtos.marcaId))
         .leftJoin(materiais, eq(materiais.id, produtos.materialId))
         .leftJoin(cores, eq(cores.id, variacoes.corId))
+        .leftJoin(estoques, juncaoEstoque(ctx.lojaId))
         .where(onde),
     ]);
+    const opcoes = opcoesEstoque(ctx);
     return {
-      itens: linhas.map(paraItemCatalogo),
+      itens: linhas.map((l) => paraItemCatalogo(l, opcoes)),
       total: contagem!.total,
       pagina: filtro.pagina,
       porPagina: filtro.porPagina,
@@ -145,11 +153,11 @@ export class VariacoesService {
     id: string,
     executor: Executor = this.banco,
   ): Promise<ItemCatalogoDto> {
-    const [linha] = await consultaItens(executor).where(
+    const [linha] = await consultaItens(executor, ctx.lojaId).where(
       and(eq(variacoes.id, id), eq(variacoes.empresaId, ctx.empresaId)),
     );
     if (!linha) throw new ErroNaoEncontrado('Variação');
-    return paraItemCatalogo(linha);
+    return paraItemCatalogo(linha, opcoesEstoque(ctx));
   }
 
   /* ── Gravação ────────────────────────────────────────────────────────── */
@@ -157,14 +165,15 @@ export class VariacoesService {
   /**
    * Cria variações de um produto (dentro da transação de quem chama, com o produto travado).
    * Valida as regras da categoria, combinações repetidas, SKUs e códigos de barras.
+   * Devolve os ids criados, na ordem de `entradas`.
    */
   async inserir(
     tx: Executor,
     ctx: Contexto,
     produto: ProdutoBase,
     entradas: VariacaoEntrada[],
-  ): Promise<void> {
-    if (entradas.length === 0) return;
+  ): Promise<string[]> {
+    if (entradas.length === 0) return [];
     const estados: EstadoVariacao[] = entradas.map((e) => ({
       sku: e.sku ?? null,
       corId: e.corId,
@@ -246,6 +255,7 @@ export class VariacoesService {
         },
       });
     }
+    return ids;
   }
 
   async atualizar(ctx: Contexto, id: string, dados: AtualizarVariacao): Promise<ItemCatalogoDto> {
@@ -516,7 +526,7 @@ export class VariacoesService {
   }
 
   /** Chave de combinação → SKU, das variações ativas do produto (exceto `ignorarId`). */
-  private async combinacoesAtivas(
+  async combinacoesAtivas(
     tx: Executor,
     produtoId: string,
     ignorarId?: string,

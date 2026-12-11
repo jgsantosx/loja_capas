@@ -1,29 +1,13 @@
 import { expect, type Page, test } from '@playwright/test';
+import { entrar, escolher, sufixo } from './apoio';
 
 /**
  * Fluxo da Fase 2 pela interface: cadastra produtos com a grade (aparelho × cor) e confere os
  * exemplos de consulta da especificação. Os nomes levam um sufixo único, então o teste pode
  * rodar várias vezes no mesmo banco.
  */
-const sufixo = Date.now().toString(36).toUpperCase();
 const CAPINHA = `Capinha Teste ${sufixo}`;
 const PELICULA = `Pelicula Teste ${sufixo}`;
-
-async function entrar(page: Page) {
-  const email = process.env.E2E_EMAIL ?? process.env.SEED_ADMIN_EMAIL;
-  const senha = process.env.E2E_SENHA ?? process.env.SEED_ADMIN_SENHA;
-  if (!email || !senha) throw new Error('Defina E2E_EMAIL e E2E_SENHA (ou SEED_ADMIN_* no .env).');
-  await page.goto('/');
-  await page.getByLabel('E-mail').fill(email);
-  await page.getByLabel('Senha').fill(senha);
-  await page.getByRole('button', { name: 'Entrar' }).click();
-  await expect(page.getByRole('heading', { name: 'Consulta' })).toBeVisible();
-}
-
-async function escolher(page: Page, rotulo: string, opcao: string) {
-  await page.getByRole('combobox', { name: rotulo, exact: true }).click();
-  await page.getByRole('option', { name: opcao, exact: true }).click();
-}
 
 async function escolherModelos(page: Page, buscas: [string, string][]) {
   const campo = page.getByRole('combobox', { name: 'Modelos de aparelho' });

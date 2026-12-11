@@ -10,14 +10,17 @@ import { and, eq, or, type SQL, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { contem } from '../../comum/busca.js';
 import type { Executor } from '../../db/banco.js';
+import type { Contexto } from '../../comum/contexto.js';
 import {
   categorias,
   cores,
+  estoques,
   marcas,
   materiais,
   produtos,
   variacoes,
 } from '../../db/schema/index.js';
+import { custoDoBanco, custoParaNumero } from '../estoque/custo.js';
 
 /*
  * Consultas compartilhadas entre produtos e busca de catálogo.
@@ -54,8 +57,26 @@ const codigosJson = sql<CodigoBarrasDto[]>`coalesce((
   from codigos_barras cb where cb.variacao_id = ${VARIACAO_ID}
 ), '[]'::json)`;
 
-/** Variações com os dados do produto (uma linha por SKU). Completar com `.where(...)`. */
-export function consultaItens(executor: Executor) {
+/** Junta o saldo da loja ativa; sem loja escolhida, não junta nada. */
+export const juncaoEstoque = (lojaId: string | null) =>
+  and(eq(estoques.variacaoId, variacoes.id), lojaId ? eq(estoques.lojaId, lojaId) : sql`false`)!;
+
+/** O que a resposta mostra do estoque: saldo com loja escolhida; custo só para gerente/admin. */
+export interface OpcoesEstoque {
+  comLoja: boolean;
+  verCusto: boolean;
+}
+
+export const opcoesEstoque = (ctx: Contexto): OpcoesEstoque => ({
+  comLoja: ctx.lojaId !== null,
+  verCusto: ctx.permissoes.has('estoque.movimentar'),
+});
+
+/**
+ * Variações com os dados do produto e o saldo na loja (uma linha por SKU).
+ * Completar com `.where(...)`.
+ */
+export function consultaItens(executor: Executor, lojaId: string | null) {
   return executor
     .select({
       id: variacoes.id,
@@ -80,6 +101,9 @@ export function consultaItens(executor: Executor) {
       marcaNome: marcas.nome,
       materialId: materiais.id,
       materialNome: materiais.nome,
+      estoqueQuantidade: estoques.quantidade,
+      estoqueCusto: estoques.custoMedio,
+      estoqueLocal: estoques.localizacao,
     })
     .from(variacoes)
     .innerJoin(produtos, eq(produtos.id, variacoes.produtoId))
@@ -88,6 +112,7 @@ export function consultaItens(executor: Executor) {
     .leftJoin(marcas, eq(marcas.id, produtos.marcaId))
     .leftJoin(materiais, eq(materiais.id, produtos.materialId))
     .leftJoin(cores, eq(cores.id, variacoes.corId))
+    .leftJoin(estoques, juncaoEstoque(lojaId))
     .$dynamic();
 }
 
@@ -95,7 +120,7 @@ type LinhaItem = Awaited<ReturnType<ReturnType<typeof consultaItens>['execute']>
 
 const ref = (id: string | null, nome: string | null) => (id ? { id, nome: nome! } : null);
 
-export function paraVariacaoDto(l: LinhaItem): VariacaoDto {
+export function paraVariacaoDto(l: LinhaItem, opcoes: OpcoesEstoque): VariacaoDto {
   return {
     id: l.id,
     sku: l.sku,
@@ -106,12 +131,19 @@ export function paraVariacaoDto(l: LinhaItem): VariacaoDto {
     ativo: l.ativo,
     compatibilidades: l.compatibilidades,
     codigosBarras: l.codigosBarras,
+    estoque: opcoes.comLoja
+      ? {
+          quantidade: l.estoqueQuantidade ?? 0,
+          localizacao: l.estoqueLocal,
+          custoMedio: opcoes.verCusto ? custoParaNumero(custoDoBanco(l.estoqueCusto ?? '0')) : null,
+        }
+      : null,
   };
 }
 
-export function paraItemCatalogo(l: LinhaItem): ItemCatalogoDto {
+export function paraItemCatalogo(l: LinhaItem, opcoes: OpcoesEstoque): ItemCatalogoDto {
   return {
-    ...paraVariacaoDto(l),
+    ...paraVariacaoDto(l, opcoes),
     produto: {
       id: l.produtoId,
       nome: l.produtoNome,
@@ -175,7 +207,7 @@ export function condicaoBuscaCatalogo(busca: string, empresaId: string): SQL | u
   return alternativas.length > 0 ? or(...alternativas) : undefined;
 }
 
-/** Condições da busca de catálogo (uma linha por SKU). */
+/** Condições da busca de catálogo (uma linha por SKU; consulta com o saldo da loja junto). */
 export function condicoesCatalogo(empresaId: string, filtro: FiltroCatalogo): SQL[] {
   const c: SQL[] = [eq(variacoes.empresaId, empresaId)];
   if (filtro.ativo === true) c.push(and(eq(variacoes.ativo, true), eq(produtos.ativo, true))!);
@@ -206,5 +238,10 @@ export function condicoesCatalogo(empresaId: string, filtro: FiltroCatalogo): SQ
     const busca = condicaoBuscaCatalogo(filtro.busca, empresaId);
     if (busca) c.push(busca);
   }
+  // Precisa da junção `juncaoEstoque` na consulta.
+  const saldo = sql`coalesce(${estoques.quantidade}, 0)`;
+  if (filtro.estoque === 'COM') c.push(sql`${saldo} > 0`);
+  if (filtro.estoque === 'SEM') c.push(sql`${saldo} <= 0`);
+  if (filtro.estoque === 'NEGATIVO') c.push(sql`${saldo} < 0`);
   return c;
 }

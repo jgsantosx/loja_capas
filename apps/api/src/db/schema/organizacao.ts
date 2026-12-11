@@ -10,6 +10,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
@@ -42,7 +43,11 @@ export const lojas = pgTable(
     criadoEm: criadoEm(),
     atualizadoEm: atualizadoEm(),
   },
-  (t) => [uniqueIndex('lojas_empresa_codigo_uk').on(t.empresaId, t.codigo)],
+  (t) => [
+    uniqueIndex('lojas_empresa_codigo_uk').on(t.empresaId, t.codigo),
+    // Alvo das chaves compostas (loja + empresa) do estoque.
+    unique('lojas_id_empresa_uk').on(t.id, t.empresaId),
+  ],
 );
 
 export const usuarios = pgTable(

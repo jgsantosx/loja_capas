@@ -32,7 +32,8 @@ export async function criarApp(env: Env): Promise<NestExpressApplication> {
   );
   if (env.WEB_DIST) servirInterface(app, env.WEB_DIST);
   app.use(cookieParser());
-  app.useBodyParser('json', { limit: '1mb' });
+  // A importação de planilha manda até 5.000 linhas de uma vez (~1–2 MB).
+  app.useBodyParser('json', { limit: '4mb' });
   app.setGlobalPrefix(PREFIXO_API);
   app.enableShutdownHooks();
 
