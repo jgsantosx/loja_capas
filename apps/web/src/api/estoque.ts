@@ -9,6 +9,7 @@ export const CONSULTAS_ESTOQUE = [
   ['entradas'],
   ['saidas'],
   ['inventarios'],
+  ['vendas'],
 ];
 
 export interface SaldosDto {
@@ -24,6 +25,8 @@ export interface ItemEscolhido {
   /** Saldo na loja ativa quando o item foi escolhido. */
   saldo: number;
   custoMedio: number | null;
+  /** Preço de venda efetivo, em centavos. */
+  precoVenda: number;
 }
 
 /** "Capinha Anti Impacto · Preto · iPhone 13, iPhone 14" a partir do item do catálogo. */
@@ -49,6 +52,7 @@ export function paraItemEscolhido(item: ItemCatalogoDto): ItemEscolhido {
     descricao: descricaoItem(item),
     saldo: item.estoque?.quantidade ?? 0,
     custoMedio: item.estoque?.custoMedio ?? null,
+    precoVenda: item.precoVenda,
   };
 }
 

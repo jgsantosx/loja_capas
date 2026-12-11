@@ -25,7 +25,7 @@ export function exigirLoja(ctx: Contexto): string {
 /** Custos (médio, unitário) só aparecem para quem movimenta estoque (gerente/admin). */
 export const podeVerCusto = (ctx: Contexto) => ctx.permissoes.has('estoque.movimentar');
 
-export type TipoSequencia = 'ENTRADA' | 'SAIDA' | 'INVENTARIO';
+export type TipoSequencia = 'ENTRADA' | 'SAIDA' | 'INVENTARIO' | 'VENDA';
 
 /** Próximo número do documento na loja (1, 2, 3…). A linha do contador serializa os pedidos. */
 export async function proximoNumero(

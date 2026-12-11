@@ -16,7 +16,19 @@ const camposConfiguracoes = {
   diasCoberturaReposicao: z.number().int().min(1).max(365),
   /** Janela, em dias, da venda média diária (regra R3). */
   janelaMediaVendasDias: z.number().int().min(7).max(365),
+  /** Fuso horário das lojas: define o "dia" nos filtros e resumos de vendas. */
+  fusoHorario: z.string().refine(fusoValido, { message: 'Fuso horário inválido' }),
 };
+
+/** "America/Sao_Paulo", "America/Manaus"… (nomes IANA, os mesmos do PostgreSQL). */
+export function fusoValido(fuso: string): boolean {
+  try {
+    new Intl.DateTimeFormat('pt-BR', { timeZone: fuso });
+    return /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+)+$/.test(fuso) || fuso === 'UTC';
+  } catch {
+    return false;
+  }
+}
 
 export const configuracoesEmpresaSchema = z.object(camposConfiguracoes);
 export type ConfiguracoesEmpresa = z.infer<typeof configuracoesEmpresaSchema>;
@@ -26,6 +38,7 @@ export const CONFIGURACOES_PADRAO: ConfiguracoesEmpresa = {
   permiteAutorizarEstoqueNegativo: true,
   diasCoberturaReposicao: 30,
   janelaMediaVendasDias: 30,
+  fusoHorario: 'America/Sao_Paulo',
 };
 
 /** Atualização parcial: só os campos enviados mudam. */

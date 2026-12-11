@@ -26,7 +26,9 @@ import {
   saidas,
   usuarios,
   variacoes,
+  vendas,
 } from '../../db/schema/index.js';
+import { EmpresaService } from '../organizacao/empresa.service.js';
 import { exigirLoja, podeVerCusto, refsVariacoes, validarVariacoes } from './comum.js';
 import {
   type Custo,
@@ -62,6 +64,11 @@ export interface Movimento {
   origemId: string;
   /** Libera saldo negativo, registrando quem autorizou (regra E4). */
   autorizarNegativo?: boolean;
+  /**
+   * Gerente que liberou o saldo negativo no caixa de outro usuário (autorização já conferida
+   * por quem chama). Sem ele, quem autoriza é o próprio usuário, que precisa da permissão.
+   */
+  autorizadoPor?: string;
   itens: ItemMovimento[];
 }
 
@@ -92,7 +99,10 @@ const estorno = alias(movimentacoes, 'estorno');
 
 @Injectable()
 export class EstoqueService {
-  constructor(@Inject(BANCO) private readonly banco: Banco) {}
+  constructor(
+    @Inject(BANCO) private readonly banco: Banco,
+    private readonly empresa: EmpresaService,
+  ) {}
 
   /**
    * ÚNICO ponto que altera saldos (regra E1). Roda dentro da transação de quem chama (entrada,
@@ -101,7 +111,11 @@ export class EstoqueService {
    * item e atualiza o saldo só se ele ainda for o lido (atualização condicional).
    */
   async movimentar(tx: Executor, ctx: Contexto, mov: Movimento): Promise<ItemMovimentado[]> {
-    if (mov.autorizarNegativo && !ctx.permissoes.has('estoque.autorizar_negativo')) {
+    if (
+      mov.autorizarNegativo &&
+      !mov.autorizadoPor &&
+      !ctx.permissoes.has('estoque.autorizar_negativo')
+    ) {
       throw new ErroSemPermissao('Você não pode autorizar estoque negativo.');
     }
     const ids = mov.itens.map((i) => i.variacaoId);
@@ -184,9 +198,7 @@ export class EstoqueService {
         novoMedio = mediaAposRemoverEntrada(antes, e.custo, -q, informado);
       }
       const ficaNegativo = q < 0 && depois < 0;
-      if (ficaNegativo && !mov.autorizarNegativo) {
-        insuficientes.push({ sku: e.sku, saldo: antes, quantidade: -q });
-      }
+      if (ficaNegativo) insuficientes.push({ sku: e.sku, saldo: antes, quantidade: -q });
       e.quantidade = depois;
       e.custo = novoMedio;
       linhas.push({
@@ -202,7 +214,7 @@ export class EstoqueService {
         origemId: mov.origemId,
         origemItemId: item.origemItemId ?? null,
         estornaId: item.estornaId ?? null,
-        autorizadoPor: ficaNegativo ? ctx.usuarioId : null,
+        autorizadoPor: ficaNegativo ? (mov.autorizadoPor ?? ctx.usuarioId) : null,
         usuarioId: ctx.usuarioId,
       });
       resultados.push({
@@ -216,14 +228,24 @@ export class EstoqueService {
     }
 
     if (insuficientes.length > 0) {
-      const [primeiro] = insuficientes;
-      throw new ErroRegraNegocio(
-        'ESTOQUE_INSUFICIENTE',
-        insuficientes.length === 1
-          ? `Estoque insuficiente de ${primeiro!.sku}: há ${primeiro!.saldo} e a saída é de ${primeiro!.quantidade}. Um gerente pode autorizar saldo negativo.`
-          : `Estoque insuficiente em ${insuficientes.length} itens. Um gerente pode autorizar saldo negativo.`,
-        { itens: insuficientes },
+      // A empresa pode desligar a liberação de saldo negativo (configuração da regra E4).
+      const { permiteAutorizarEstoqueNegativo: autorizavel } = await this.empresa.configuracoes(
+        tx,
+        ctx.empresaId,
       );
+      if (!mov.autorizarNegativo || !autorizavel) {
+        const [primeiro] = insuficientes;
+        const dica = autorizavel
+          ? ' Um gerente pode autorizar saldo negativo.'
+          : ' A empresa não permite saldo negativo.';
+        throw new ErroRegraNegocio(
+          'ESTOQUE_INSUFICIENTE',
+          (insuficientes.length === 1
+            ? `Estoque insuficiente de ${primeiro!.sku}: há ${primeiro!.saldo} e a saída é de ${primeiro!.quantidade}.`
+            : `Estoque insuficiente em ${insuficientes.length} itens.`) + dica,
+          { itens: insuficientes, autorizavel },
+        );
+      }
     }
     if (linhas.length === 0) return resultados;
 
@@ -384,6 +406,7 @@ export class EstoqueService {
           saidaMotivo: saidas.motivo,
           inventarioNumero: inventarios.numero,
           inventarioOrigem: inventarios.origem,
+          vendaNumero: vendas.numero,
         })
         .from(movimentacoes)
         .innerJoin(usuarios, eq(usuarios.id, movimentacoes.usuarioId))
@@ -404,6 +427,10 @@ export class EstoqueService {
             eq(movimentacoes.origemTipo, 'INVENTARIO'),
             eq(inventarios.id, movimentacoes.origemId),
           ),
+        )
+        .leftJoin(
+          vendas,
+          and(eq(movimentacoes.origemTipo, 'VENDA'), eq(vendas.id, movimentacoes.origemId)),
         )
         .where(onde)
         .orderBy(desc(movimentacoes.id))
@@ -430,6 +457,9 @@ export class EstoqueService {
             l.inventarioOrigem === 'IMPORTACAO'
               ? `Carga inicial (planilha) · inventário ${numero}`
               : `Inventário ${numero}`;
+        } else if (l.origemTipo === 'VENDA') {
+          numero = l.vendaNumero!;
+          descricao = `Venda ${numero}`;
         }
         if (l.tipo === 'ESTORNO') descricao = `Cancelamento: ${descricao}`;
         return {

@@ -24,6 +24,7 @@ export const MENSAGENS_DUPLICIDADE = {
   compatibilidades_variacao_modelo_uk: 'Modelo repetido na compatibilidade.',
   compatibilidades_variacao_conector_uk: 'Conector repetido na compatibilidade.',
   produtos_fornecedores_principal_uk: 'O produto já tem um fornecedor principal.',
+  formas_pagamento_empresa_nome_uk: 'Já existe uma forma de pagamento com este nome.',
 } as const satisfies Record<string, string>;
 
 export type IndiceUnico = keyof typeof MENSAGENS_DUPLICIDADE;

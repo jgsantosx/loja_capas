@@ -1,6 +1,7 @@
+import type { TipoPagamento } from '@loja/shared';
 import { eq } from 'drizzle-orm';
 import type { Executor } from '../banco.js';
-import { categorias, cores, materiais } from '../schema/index.js';
+import { categorias, cores, formasPagamento, materiais } from '../schema/index.js';
 
 /**
  * Cadastros iniciais de uma empresa nova. São só um ponto de partida: a empresa pode renomear,
@@ -105,9 +106,19 @@ export const MATERIAIS_PADRAO = [
   'Metal',
 ];
 
+export const FORMAS_PAGAMENTO_PADRAO: { nome: string; tipo: TipoPagamento }[] = [
+  { nome: 'Dinheiro', tipo: 'DINHEIRO' },
+  { nome: 'Pix', tipo: 'PIX' },
+  { nome: 'Cartão de débito', tipo: 'DEBITO' },
+  { nome: 'Cartão de crédito', tipo: 'CREDITO' },
+];
+
 export async function garantirPadroesEmpresa(tx: Executor, empresaId: string): Promise<void> {
-  const daEmpresa = <T extends typeof categorias | typeof cores | typeof materiais>(t: T) =>
-    tx.$count(t, eq(t.empresaId, empresaId));
+  const daEmpresa = <
+    T extends typeof categorias | typeof cores | typeof materiais | typeof formasPagamento,
+  >(
+    t: T,
+  ) => tx.$count(t, eq(t.empresaId, empresaId));
 
   if ((await daEmpresa(categorias)) === 0) {
     for (const c of CATEGORIAS_PADRAO) {
@@ -130,5 +141,10 @@ export async function garantirPadroesEmpresa(tx: Executor, empresaId: string): P
   }
   if ((await daEmpresa(materiais)) === 0) {
     await tx.insert(materiais).values(MATERIAIS_PADRAO.map((nome) => ({ empresaId, nome })));
+  }
+  if ((await daEmpresa(formasPagamento)) === 0) {
+    await tx
+      .insert(formasPagamento)
+      .values(FORMAS_PAGAMENTO_PADRAO.map((f) => ({ empresaId, ...f })));
   }
 }

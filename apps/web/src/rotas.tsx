@@ -16,6 +16,9 @@ import { Login } from './paginas/Login';
 import { ProdutoDetalhe } from './paginas/ProdutoDetalhe';
 import { ProdutoNovo } from './paginas/ProdutoNovo';
 import { Produtos } from './paginas/Produtos';
+import { FormasPagamento } from './paginas/vendas/FormasPagamento';
+import { Vender } from './paginas/vendas/Vender';
+import { VendaDetalhe, Vendas } from './paginas/vendas/Vendas';
 import { useSessao } from './sessao/sessao';
 
 /** Sem sessão: login. Com sessão: o sistema. */
@@ -82,6 +85,9 @@ export function criarRotas() {
             { path: 'produtos', element: <Produtos /> },
             { path: 'produtos/novo', element: <ProdutoNovo /> },
             { path: 'produtos/:id', element: <ProdutoDetalhe /> },
+            { path: 'vendas', element: <Vendas /> },
+            { path: 'vendas/nova', element: <Vender /> },
+            { path: 'vendas/:id', element: <VendaDetalhe /> },
             { path: 'estoque/entradas', element: <Entradas /> },
             { path: 'estoque/entradas/nova', element: <EntradaNova /> },
             { path: 'estoque/entradas/:id', element: <EntradaDetalhe /> },
@@ -98,6 +104,7 @@ export function criarRotas() {
             { path: 'cadastros/marcas', element: <ListaSimples rota="marcas" /> },
             { path: 'cadastros/cores', element: <ListaSimples rota="cores" /> },
             { path: 'cadastros/materiais', element: <ListaSimples rota="materiais" /> },
+            { path: 'cadastros/formas-pagamento', element: <FormasPagamento /> },
             { path: '*', element: <Aviso titulo="Página não encontrada" /> },
           ],
         },

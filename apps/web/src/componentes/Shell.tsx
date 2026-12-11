@@ -18,6 +18,9 @@ import { useDisclosure } from '@mantine/hooks';
 import {
   IconBox,
   IconBrush,
+  IconCash,
+  IconCreditCard,
+  IconReceipt,
   IconCategory,
   IconChecklist,
   IconChevronDown,
@@ -55,6 +58,11 @@ const PRINCIPAIS: Item[] = [
     icone: IconTruck,
     permissao: 'cadastros.gerenciar',
   },
+];
+
+const VENDAS: Item[] = [
+  { para: '/vendas/nova', rotulo: 'Vender', icone: IconCash, permissao: 'vendas.registrar' },
+  { para: '/vendas', rotulo: 'Vendas', icone: IconReceipt, permissao: 'vendas.registrar' },
 ];
 
 const ESTOQUE: Item[] = [
@@ -111,6 +119,12 @@ const CADASTROS: Item[] = [
     icone: IconStack2,
     permissao: 'catalogo.consultar',
   },
+  {
+    para: '/cadastros/formas-pagamento',
+    rotulo: 'Formas de pagamento',
+    icone: IconCreditCard,
+    permissao: 'cadastros.gerenciar',
+  },
 ];
 
 export function Shell() {
@@ -121,6 +135,12 @@ export function Shell() {
   const logout = useLogout();
   const trocarLoja = useTrocarLoja();
   const pode = (p: Permissao) => sessao.permissoes.includes(p);
+  // Item ativo: o de caminho mais específico ("/vendas/nova" marca Vender, não Vendas).
+  const casa = (para: string) =>
+    para === '/' ? pathname === '/' : pathname === para || pathname.startsWith(`${para}/`);
+  const ativo = [...PRINCIPAIS, ...VENDAS, ...ESTOQUE, ...CADASTROS]
+    .filter((i) => casa(i.para))
+    .sort((a, b) => b.para.length - a.para.length)[0]?.para;
 
   const link = (i: Item) => (
     <NavLink
@@ -129,7 +149,7 @@ export function Shell() {
       to={i.para}
       label={i.rotulo}
       leftSection={<i.icone size={18} />}
-      active={i.para === '/' ? pathname === '/' : pathname.startsWith(i.para)}
+      active={i.para === ativo}
       onClick={menu.close}
     />
   );
@@ -199,6 +219,10 @@ export function Shell() {
 
       <AppShell.Navbar p="xs">
         {PRINCIPAIS.filter((i) => pode(i.permissao)).map(link)}
+        <Text size="xs" fw={700} c="dimmed" tt="uppercase" mt="md" mb={4} px="sm">
+          Vendas
+        </Text>
+        {VENDAS.filter((i) => pode(i.permissao)).map(link)}
         <Text size="xs" fw={700} c="dimmed" tt="uppercase" mt="md" mb={4} px="sm">
           Estoque
         </Text>

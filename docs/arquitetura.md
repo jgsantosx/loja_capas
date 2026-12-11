@@ -142,12 +142,17 @@ inventarios(+itens) loja, numero(por loja), descricao, origem(MANUAL|IMPORTACAO)
                     CANCELADO); itens: qtd_contada, custo_unitario(opcional), qtd_sistema(na finalização)
 sequencias_documentos loja + tipo → último número (entradas, saídas, inventários; vendas na Fase 4)
 
-── Vendas ────────────────────────────────────────────────── Fase 4 ⏳
-formas_pagamento    id, empresa_id, nome, tipo(DINHEIRO|PIX|DEBITO|CREDITO|OUTROS), ativo
-vendas              id, loja_id, numero(sequencial/loja), status, vendedor_id, subtotal, desconto, total,
-                    chave_idempotencia, finalizada_em, cancelada_por/em, motivo_cancelamento
-vendas_itens        venda_id, variacao_id, quantidade, preco_unitario, desconto_item, desconto_rateado, total, custo_unitario
-vendas_pagamentos   venda_id, forma_pagamento_id, valor, parcelas, valor_recebido
+── Vendas ────────────────────────────────────────────────── Fase 4 ✅
+formas_pagamento    id, empresa_id, nome, tipo(DINHEIRO|PIX|DEBITO|CREDITO|OUTROS; não muda depois de criada), ativo
+vendas              id, loja_id, numero(sequencial/loja), status(FINALIZADA|CANCELADA), vendedor_id, subtotal,
+                    desconto_itens, desconto_geral, total, troco, chave_idempotencia(única/empresa), observacao,
+                    desconto_autorizado_por, criado_em(= finalização), cancelado_por/em, motivo_cancelamento,
+                    cancelamento_autorizado_por (só muda de FINALIZADA para CANCELADA, por gatilho)
+vendas_itens        venda_id, variacao_id, quantidade, preco_unitario, desconto_item, desconto_rateado, total,
+                    custo_unitario (somente INSERT)
+vendas_pagamentos   venda_id, forma_pagamento_id, valor, parcelas, valor_recebido (somente INSERT)
+autorizacoes        empresa, loja, solicitante, autorizador, acoes[], expira_em, usada_em, venda_id
+                    (liberação do gerente no caixa: uma operação, 5 minutos)
 ```
 
 Futuras (sem fase definida): pedidos de compra, devoluções de cliente, clientes, sessões de caixa,
@@ -327,6 +332,24 @@ A matriz vive em `packages/shared/src/permissoes.ts`. O limite de desconto do ve
   estoque atualizado. As quantidades viram um inventário de origem IMPORTACAO com os itens cujo
   saldo muda — reimportar a mesma planilha não altera nada.
 - 2026-12-11 — Fase 3 concluída (ver seção 10).
+- 2026-12-11 — A venda nasce finalizada: o carrinho fica na tela (guardado no navegador, por
+  usuário e loja) e um único pedido grava cabeçalho, itens, pagamentos e baixas, ou nada (V1). A
+  tela gera a chave de idempotência; repetir o pedido devolve a venda já gravada, inclusive com
+  cliques simultâneos (V2). A tela manda o preço que mostrou; se o cadastro mudou, a venda é
+  recusada (PRECO_ALTERADO) em vez de cobrar outro valor.
+- 2026-12-11 — Desconto: por item e/ou na venda; o da venda é rateado entre os itens pelo valor
+  de cada um (maior resto, sem sobrar centavo). O limite do vendedor (decisão 10) é calculado
+  sobre o desconto total (itens + venda) em relação ao subtotal. Total da venda limitado a
+  R$ 999.999,99.
+- 2026-12-11 — Autorização do gerente no caixa: quando o vendedor precisa de algo que não pode
+  fazer (desconto acima do limite, saldo negativo, cancelar venda), um gerente com acesso à loja
+  digita e-mail e senha ali mesmo. A liberação vale para uma operação de quem pediu, por 5
+  minutos; quem liberou fica gravado na venda ou na movimentação. Tentativas limitadas como o
+  login (regra A4) e registradas na auditoria.
+- 2026-12-11 — A configuração "permite autorizar estoque negativo" passou a ser respeitada pelo
+  estoque (na Fase 3 ela existia mas não era conferida). Nova configuração `fusoHorario`
+  (padrão America/Sao_Paulo) define o "dia" nos filtros e no fechamento de vendas.
+- 2026-12-11 — Fase 4 concluída (ver seção 10).
 
 ---
 
@@ -453,3 +476,40 @@ Limitações conhecidas:
 - A conferência percorre todos os saldos da empresa; para centenas de milhares de SKUs, agendar
   fora do horário de movimento.
 - Edição em massa de mínimo/máximo fica para a Fase 5 (reposição).
+
+### Fase 4 — Vendas ✅ (2026-12-11)
+
+Entregue:
+
+- **Caixa** (tela Vender): leitor de código de barras, quantidade, desconto por item e na venda
+  (em reais ou %), vários pagamentos (digita o valor e toca na forma; em dinheiro, o valor a mais
+  vira troco), parcelas no crédito e aviso quando o desconto passa do limite do vendedor.
+- **Finalização atômica e idempotente** (V1, V2), com preço e custo do momento gravados no item
+  (V3) e numeração por loja (V7). Saldo insuficiente segue a regra E4.
+- **Cancelamento** (V6): os itens voltam ao estoque pelo custo com que saíram; uma vez só;
+  gerente/admin, ou vendedor com autorização do gerente.
+- **Histórico** com filtros (período, situação, forma de pagamento, número, só as minhas) e
+  **fechamento**: quantidade, total, ticket médio, descontos, total por forma de pagamento e
+  troco devolvido. Detalhe da venda com custo e lucro bruto para gerente/admin.
+- **Formas de pagamento**: Dinheiro, Pix, Cartão de débito e Cartão de crédito em toda empresa
+  (criadas também nas existentes ao rodar `pnpm db:seed`); a empresa cadastra outras.
+
+Rotas novas (`/api/v1`): `GET vendas/parametros` · `GET|POST vendas` · `GET vendas/:id` ·
+`POST vendas/:id/cancelar` · `POST autorizacoes` · `GET|POST formas-pagamento` ·
+`PATCH formas-pagamento/:id`.
+
+Testes: regras puras (rateio, limite de desconto, pagamentos), integração (finalização, preço
+alterado, descontos e autorização, pagamentos, idempotência com cliques simultâneos, saldo
+negativo, cancelamento, histórico e gatilhos do banco) e o critério da fase — venda com item em
+falta, falha simulada depois da baixa e vendas simultâneas disputando o mesmo estoque nunca
+deixam baixa sem venda nem venda pela metade (os testes falham se a transação for removida) —,
+além de um teste de ponta a ponta do caixa.
+
+Limitações conhecidas:
+
+- Não há comprovante impresso nem sessão de caixa (abertura, sangria, fechamento com contagem
+  da gaveta); o fechamento do dia é o resumo do histórico.
+- Vendas da mesma loja são numeradas uma de cada vez (mesma trava das entradas e saídas).
+- A troca de mercadoria e a devolução de cliente ficam para depois (hoje: cancelar a venda).
+- O histórico mostra as vendas da loja para todos os perfis; custo e lucro só para
+  gerente/admin.

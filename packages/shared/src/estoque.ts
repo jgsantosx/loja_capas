@@ -51,7 +51,7 @@ export const ORIGENS_INVENTARIO = ['MANUAL', 'IMPORTACAO'] as const;
 export type OrigemInventario = (typeof ORIGENS_INVENTARIO)[number];
 
 /** Lista sem o mesmo SKU duas vezes (o SKU repetido costuma ser erro de digitação). */
-function semRepetir<T extends { variacaoId: string }>(itens: z.ZodType<T[]>) {
+export function semRepetir<T extends { variacaoId: string }>(itens: z.ZodType<T[]>) {
   return itens.superRefine((lista, ctx) => {
     const vistos = new Set<string>();
     lista.forEach((item, i) => {

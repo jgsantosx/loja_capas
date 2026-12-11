@@ -9,12 +9,13 @@ import {
 import { EntradasService } from './entradas.service.js';
 import { EstoqueService } from './estoque.service.js';
 import { ImportacaoService } from './importacao.service.js';
+import { OrganizacaoModule } from '../organizacao/organizacao.module.js';
 import { ProdutosModule } from '../produtos/produtos.module.js';
 import { InventariosService } from './inventarios.service.js';
 import { SaidasService } from './saidas.service.js';
 
 @Module({
-  imports: [ProdutosModule],
+  imports: [ProdutosModule, OrganizacaoModule],
   controllers: [
     EstoqueController,
     EntradasController,

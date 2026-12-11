@@ -3,11 +3,12 @@
 Gestão de estoque para lojas de capinhas, películas e acessórios de celular.
 Arquitetura, modelo de dados, regras de negócio e fases: [docs/arquitetura.md](docs/arquitetura.md).
 
-**Status:** Fases 0 (Fundação), 1 (Cadastros base), 2 (Produtos e interface) e 3 (Estoque)
-concluídas: login, perfis, empresa/lojas, usuários, auditoria, catálogo de aparelhos, cadastros,
-fornecedores, produtos com variações (SKU) e gerador de grade, códigos de barras, consulta do
-catálogo com saldo da loja, entradas, saídas, inventário, extrato, conferência e importação de
-planilha (Excel/CSV) para a carga inicial.
+**Status:** Fases 0 (Fundação), 1 (Cadastros base), 2 (Produtos e interface), 3 (Estoque) e
+4 (Vendas) concluídas: login, perfis, empresa/lojas, usuários, auditoria, catálogo de aparelhos,
+cadastros, fornecedores, produtos com variações (SKU) e gerador de grade, códigos de barras,
+consulta do catálogo com saldo da loja, entradas, saídas, inventário, extrato, conferência,
+importação de planilha (Excel/CSV) para a carga inicial, caixa com descontos e vários pagamentos,
+cancelamento de venda, autorização do gerente e histórico com fechamento do dia.
 
 ## Requisitos
 
@@ -47,6 +48,9 @@ Faça `POST /api/v1/auth/login` por lá: o cookie de sessão fica no navegador e
 | `pnpm db:migrate`                | Aplica migrações pendentes (usa `DATABASE_URL` do `.env`)                                                          |
 | `pnpm db:up` / `pnpm db:down`    | Sobe / derruba o banco de desenvolvimento                                                                          |
 
+Cada execução do `pnpm e2e` faz alguns logins; como o login é limitado a 10 tentativas por minuto
+por IP (`LOGIN_LIMITE_POR_MINUTO`), espere um minuto entre execuções seguidas.
+
 Para rodar os testes contra um PostgreSQL já existente em vez do Testcontainers:
 `TEST_DATABASE_URL=postgres://loja:loja@localhost:5433/postgres pnpm test`.
 
@@ -57,7 +61,7 @@ apps/api           API NestJS (ESM)
   src/comum        erros, validação Zod → OpenAPI, contexto da requisição
   src/db           schema Drizzle, conexão, migrador
   src/modulos      auth, usuarios, organizacao, auditoria, aparelhos, cadastros, fornecedores, produtos,
-                   estoque (saldos, entradas, saídas, inventário, importação)
+                   estoque (saldos, entradas, saídas, inventário, importação), vendas
   drizzle/         migrações SQL versionadas
   test/            testes de integração (HTTP + banco real)
 apps/web           interface React + Mantine (Vite)

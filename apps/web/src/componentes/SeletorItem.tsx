@@ -37,22 +37,34 @@ export function SeletorItem({ aoEscolher, rotulo, autoFocus }: Props) {
     combobox.closeDropdown();
   };
 
-  /** Enter sem item marcado na lista: procura pelo código exato (leitor) ou resultado único. */
+  /**
+   * Enter sem item marcado na lista: procura pelo código exato (leitor) ou resultado único.
+   * O campo é liberado na hora, para a próxima leitura não se misturar com esta nem ser apagada
+   * quando esta terminar; o texto só volta se precisar escolher na lista (e o campo estiver vazio).
+   */
   const confirmar = async () => {
     const t = texto.trim();
     if (!t) return;
+    setTexto('');
+    const devolverTexto = () => setTexto((atual) => (atual === '' ? t : atual));
     setProcurando(true);
     try {
       const r = await buscarItens(t, 10);
       const codigo = t.replace(/\s/g, '').toUpperCase();
-      const exato = r.itens.find(
-        (i) => i.sku === codigo || i.codigosBarras.some((c) => c.codigo === codigo),
-      );
-      if (exato) escolher(exato);
-      else if (r.itens.length === 1) escolher(r.itens[0]!);
-      else if (r.itens.length === 0) avisarErro(new Error(`Nenhum item encontrado para "${t}".`));
-      else combobox.openDropdown();
+      const exato =
+        r.itens.find((i) => i.sku === codigo || i.codigosBarras.some((c) => c.codigo === codigo)) ??
+        (r.itens.length === 1 ? r.itens[0] : undefined);
+      if (exato) {
+        aoEscolher(paraItemEscolhido(exato));
+      } else if (r.itens.length === 0) {
+        devolverTexto();
+        avisarErro(new Error(`Nenhum item encontrado para "${t}".`));
+      } else {
+        devolverTexto();
+        combobox.openDropdown();
+      }
     } catch (e) {
+      devolverTexto();
       avisarErro(e);
     } finally {
       setProcurando(false);

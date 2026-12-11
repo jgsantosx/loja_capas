@@ -43,6 +43,7 @@ const ROTAS_ORIGEM: Partial<Record<OrigemMovimentacao, string>> = {
   ENTRADA: '/estoque/entradas',
   SAIDA: '/estoque/saidas',
   INVENTARIO: '/estoque/inventarios',
+  VENDA: '/vendas',
 };
 
 /** Estoque de um SKU: saldo em cada loja, ajustes da loja ativa e extrato de movimentações. */

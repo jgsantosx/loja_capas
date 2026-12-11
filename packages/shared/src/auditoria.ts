@@ -10,6 +10,9 @@ export const ACOES_AUDITORIA = [
   'TROCAR_SENHA',
   'REDEFINIR_SENHA',
   'EXCLUIR',
+  /** Gerente liberou uma operação no caixa de outro usuário (Fase 4). */
+  'AUTORIZAR',
+  'AUTORIZACAO_NEGADA',
 ] as const;
 export type AcaoAuditoria = (typeof ACOES_AUDITORIA)[number];
 
