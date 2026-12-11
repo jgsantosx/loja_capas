@@ -1,8 +1,10 @@
 import {
   type CompatibilidadeDto,
+  type EstoqueResumoDto,
   formatarPreco,
   type ItemCatalogoDto,
   type Pagina,
+  situacaoReposicao,
 } from '@loja/shared';
 import {
   Alert,
@@ -233,6 +235,8 @@ export function Catalogo() {
                   { value: 'COM', label: 'Com estoque' },
                   { value: 'SEM', label: 'Sem estoque' },
                   { value: 'NEGATIVO', label: 'Saldo negativo' },
+                  { value: 'BAIXO', label: 'Estoque baixo' },
+                  { value: 'SEM_MINIMO', label: 'Sem mínimo definido' },
                 ]}
                 value={valor('estoque')}
                 onChange={(v) => alterar({ estoque: v })}
@@ -284,7 +288,7 @@ export function Catalogo() {
                   <Text fw={600} style={{ whiteSpace: 'nowrap' }}>
                     {formatarPreco(item.precoVenda)}
                   </Text>
-                  {item.estoque && <Saldo quantidade={item.estoque.quantidade} sufixo />}
+                  {item.estoque && <Saldo estoque={item.estoque} sufixo />}
                 </Stack>
               </Group>
             </Paper>
@@ -359,7 +363,7 @@ export function Catalogo() {
                     </Table.Td>
                     {item.estoque && (
                       <Table.Td ta="right">
-                        <Saldo quantidade={item.estoque.quantidade} />
+                        <Saldo estoque={item.estoque} />
                         {item.estoque.localizacao && (
                           <Text size="xs" c="dimmed">
                             {item.estoque.localizacao}
@@ -405,12 +409,21 @@ function AmostraCor({ cor }: { cor: NonNullable<ItemCatalogoDto['cor']> }) {
   );
 }
 
-/** Saldo na loja: vermelho quando acabou (ou está negativo). */
-function Saldo({ quantidade, sufixo = false }: { quantidade: number; sufixo?: boolean }) {
+/** Saldo na loja: vermelho quando acabou (ou está negativo); laranja quando chegou ao mínimo. */
+function Saldo({ estoque, sufixo = false }: { estoque: EstoqueResumoDto; sufixo?: boolean }) {
+  const baixo = situacaoReposicao(estoque.quantidade, estoque.minimo) === 'BAIXO';
+  const cor = estoque.quantidade <= 0 ? 'red' : baixo ? 'orange.8' : undefined;
   return (
-    <Text size="sm" c={quantidade <= 0 ? 'red' : undefined} fw={quantidade <= 0 ? 600 : undefined}>
-      {quantidade}
+    <Text
+      size="sm"
+      c={cor}
+      fw={cor ? 600 : undefined}
+      title={baixo ? `Estoque baixo (mínimo ${estoque.minimo})` : undefined}
+      style={{ whiteSpace: 'nowrap' }}
+    >
+      {estoque.quantidade}
       {sufixo ? ' em estoque' : ''}
+      {baixo ? ' · baixo' : ''}
     </Text>
   );
 }

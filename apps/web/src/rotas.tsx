@@ -7,6 +7,8 @@ import { Catalogo } from './paginas/Catalogo';
 import { Conferencia } from './paginas/estoque/Conferencia';
 import { EntradaDetalhe, EntradaNova, Entradas } from './paginas/estoque/Entradas';
 import { Importar } from './paginas/estoque/Importar';
+import { MinimoMaximo } from './paginas/estoque/MinimoMaximo';
+import { Reposicao } from './paginas/estoque/Reposicao';
 import { InventarioDetalhe, Inventarios } from './paginas/estoque/Inventarios';
 import { SaidaDetalhe, SaidaNova, Saidas } from './paginas/estoque/Saidas';
 import { Categorias } from './paginas/Categorias';
@@ -98,6 +100,8 @@ export function criarRotas() {
             { path: 'estoque/inventarios/:id', element: <InventarioDetalhe /> },
             { path: 'estoque/importar', element: <Importar /> },
             { path: 'estoque/conferencia', element: <Conferencia /> },
+            { path: 'estoque/reposicao', element: <Reposicao /> },
+            { path: 'estoque/minimo-maximo', element: <MinimoMaximo /> },
             { path: 'fornecedores', element: <Fornecedores /> },
             { path: 'cadastros/categorias', element: <Categorias /> },
             { path: 'cadastros/aparelhos', element: <Aparelhos /> },

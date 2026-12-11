@@ -188,9 +188,21 @@ describe('entradas e custo médio', () => {
     await entrada([{ variacaoId: v.Branco!, quantidade: 3, custoUnitario: 800 }]);
 
     const doGerente = await comoGerente.get(`${API}/variacoes/${v.Branco}`);
-    expect(doGerente.body.estoque).toEqual({ quantidade: 3, custoMedio: 800, localizacao: null });
+    expect(doGerente.body.estoque).toEqual({
+      quantidade: 3,
+      minimo: null,
+      maximo: null,
+      custoMedio: 800,
+      localizacao: null,
+    });
     const doVendedor = await comoVendedor.get(`${API}/variacoes/${v.Branco}`);
-    expect(doVendedor.body.estoque).toEqual({ quantidade: 3, custoMedio: null, localizacao: null });
+    expect(doVendedor.body.estoque).toEqual({
+      quantidade: 3,
+      minimo: null,
+      maximo: null,
+      custoMedio: null,
+      localizacao: null,
+    });
 
     const sku = doGerente.body.produto.nome;
     const com = await comoVendedor.get(`${API}/variacoes`).query({ busca: sku, estoque: 'COM' });

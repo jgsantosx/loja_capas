@@ -102,6 +102,8 @@ export function consultaItens(executor: Executor, lojaId: string | null) {
       materialId: materiais.id,
       materialNome: materiais.nome,
       estoqueQuantidade: estoques.quantidade,
+      estoqueMinimo: estoques.minimo,
+      estoqueMaximo: estoques.maximo,
       estoqueCusto: estoques.custoMedio,
       estoqueLocal: estoques.localizacao,
     })
@@ -134,6 +136,8 @@ export function paraVariacaoDto(l: LinhaItem, opcoes: OpcoesEstoque): VariacaoDt
     estoque: opcoes.comLoja
       ? {
           quantidade: l.estoqueQuantidade ?? 0,
+          minimo: l.estoqueMinimo,
+          maximo: l.estoqueMaximo,
           localizacao: l.estoqueLocal,
           custoMedio: opcoes.verCusto ? custoParaNumero(custoDoBanco(l.estoqueCusto ?? '0')) : null,
         }
@@ -243,5 +247,9 @@ export function condicoesCatalogo(empresaId: string, filtro: FiltroCatalogo): SQ
   if (filtro.estoque === 'COM') c.push(sql`${saldo} > 0`);
   if (filtro.estoque === 'SEM') c.push(sql`${saldo} <= 0`);
   if (filtro.estoque === 'NEGATIVO') c.push(sql`${saldo} < 0`);
+  if (filtro.estoque === 'BAIXO') {
+    c.push(sql`${saldo} > 0 and ${estoques.minimo} > 0 and ${saldo} <= ${estoques.minimo}`);
+  }
+  if (filtro.estoque === 'SEM_MINIMO') c.push(sql`coalesce(${estoques.minimo}, 0) = 0`);
   return c;
 }

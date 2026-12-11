@@ -153,6 +153,12 @@ vendas_itens        venda_id, variacao_id, quantidade, preco_unitario, desconto_
 vendas_pagamentos   venda_id, forma_pagamento_id, valor, parcelas, valor_recebido (somente INSERT)
 autorizacoes        empresa, loja, solicitante, autorizador, acoes[], expira_em, usada_em, venda_id
                     (liberação do gerente no caixa: uma operação, 5 minutos)
+
+── Reposição ─────────────────────────────────────────────── Fase 5 ✅
+(sem tabelas próprias) alertas e sugestão calculados na consulta, a partir de estoques
+                    (saldo, mínimo, máximo, último custo), vendas da janela, produtos_fornecedores
+                    e da última entrada do item; parâmetros em empresas.configuracoes
+                    (diasCoberturaReposicao, janelaMediaVendasDias)
 ```
 
 Futuras (sem fase definida): pedidos de compra, devoluções de cliente, clientes, sessões de caixa,
@@ -350,6 +356,31 @@ A matriz vive em `packages/shared/src/permissoes.ts`. O limite de desconto do ve
   estoque (na Fase 3 ela existia mas não era conferida). Nova configuração `fusoHorario`
   (padrão America/Sao_Paulo) define o "dia" nos filtros e no fechamento de vendas.
 - 2026-12-11 — Fase 4 concluída (ver seção 10).
+- 2026-12-11 — Reposição sem alerta gravado: o painel e o contador do menu são calculados na
+  consulta, a partir do saldo e das vendas, então refletem cada movimentação (critério da
+  Fase 5). O menu se atualiza depois de cada gravação feita no navegador e a cada minuto (vendas
+  de outros caixas).
+- 2026-12-11 — Detalhes das regras R2–R4:
+  - entram no painel os SKUs ativos que a loja já trabalhou (teve movimentação ou mínimo/máximo
+    definido); SKU nunca movimentado na loja não é alerta;
+  - **máximo 0** = a loja não trabalha com o item: nunca vira alerta;
+  - a média usa as vendas finalizadas da loja na janela (canceladas não contam); item que chegou
+    há menos tempo que a janela usa os dias desde a primeira movimentação na loja (mínimo 7; dia
+    começado conta), para não subestimar lançamentos;
+  - "sem histórico" (R3) = nenhuma venda na janela; a conta é feita com inteiros e arredondada
+    para cima; saldo negativo conta como zero (não dá para ter menos que nada na prateleira);
+  - ordem (R4): menos dias restantes primeiro (0 quando acabou), sem previsão por último; no
+    empate, o que vende mais por dia.
+- 2026-12-11 — Fornecedor da sugestão: o principal do produto; sem principal, o da última
+  entrada confirmada do item na loja; senão "sem fornecedor". A lista de compra é copiada (texto
+  para WhatsApp/e-mail) ou baixada (planilha CSV), com quantidades ajustáveis na tela; o pedido de
+  compra gravado fica para o módulo de compras. Vendedor vê o painel, sem custos nem contato dos
+  fornecedores.
+- 2026-12-11 — Mínimo e máximo em massa (R1): tela com os filtros do catálogo, marcar vários e
+  preencher, salvar até 500 por vez numa transação; cada gravação vai para a auditoria
+  (`estoque_minimo_maximo`, com antes/depois). O administrador ajusta dias de cobertura e janela
+  da média na própria tela de reposição.
+- 2026-12-11 — Fase 5 concluída (ver seção 10).
 
 ---
 
@@ -513,3 +544,38 @@ Limitações conhecidas:
 - A troca de mercadoria e a devolução de cliente ficam para depois (hoje: cancelar a venda).
 - O histórico mostra as vendas da loja para todos os perfis; custo e lucro só para
   gerente/admin.
+
+### Fase 5 — Reposição ✅ (2026-12-11)
+
+Entregue:
+
+- **Painel de reposição** (Estoque → Reposição): itens sem estoque e com estoque baixo da loja
+  ativa, do que acaba primeiro para o que dura mais, com saldo (e o das outras lojas), mínimo e
+  máximo, venda por dia, quantos dias o saldo ainda dura, quantidade sugerida (e de onde ela vem)
+  e fornecedor. Filtros por texto/aparelho, fornecedor, categoria e situação.
+- **Contador no menu** com quantos itens estão em falta (vermelho quando algum acabou).
+- **Lista de compra por fornecedor**: itens, unidades e valor estimado pelo último custo; pedido
+  com quantidades ajustáveis, copiado como texto ou baixado em planilha.
+- **Mínimo e máximo em massa** (Estoque → Mínimo e máximo), com os filtros do catálogo
+  ("sem mínimo definido", "estoque baixo"…).
+- **Consulta** mostra "baixo" ao lado do saldo e filtra por estoque baixo e sem mínimo.
+
+Rotas novas (`/api/v1`): `GET reposicao` · `GET reposicao/resumo` · `GET reposicao/fornecedores`
+· `GET reposicao/compra` · `PUT reposicao/minimo-maximo`.
+
+Testes: regras puras (situação, sugestão nos três critérios, arredondamento, saldo negativo,
+média de item novo, dias restantes, ordem, texto do pedido), integração — o critério da fase,
+com entrada, venda, cancelamento de venda, saída, cancelamento de saída e inventário mudando o
+painel e o contador a cada passo; o que entra ou não no painel; vendas antigas e canceladas fora
+da média; fornecedor principal ou da última entrada; lista de compra e valores; o que o vendedor
+vê; mínimo/máximo em massa com auditoria e recusas — e um teste de ponta a ponta (mínimo e
+máximo na tela, alerta depois da venda, lista de compra copiada e baixada, alerta some com a
+entrada).
+
+Limitações conhecidas:
+
+- A sugestão não desconta mercadoria já pedida e ainda não recebida (não há pedido de compra
+  gravado) e usa média simples, sem sazonalidade.
+- Itens que a loja deixou de trabalhar continuam como "sem estoque" até receberem máximo 0 ou
+  serem inativados.
+- Não há transferência entre lojas; o painel só mostra quanto as outras lojas têm.

@@ -156,8 +156,11 @@ export const filtroCatalogoSchema = paginacaoSchema.extend({
   /** Compatível com este modelo (direto ou pelo conector do modelo). */
   modeloAparelhoId: idSchema.optional(),
   conectorId: idSchema.optional(),
-  /** Saldo na loja ativa: COM (> 0), SEM (≤ 0) ou NEGATIVO (< 0). */
-  estoque: z.enum(['COM', 'SEM', 'NEGATIVO']).optional(),
+  /**
+   * Saldo na loja ativa: COM (> 0), SEM (≤ 0), NEGATIVO (< 0), BAIXO (> 0 e ≤ mínimo) ou
+   * SEM_MINIMO (mínimo não definido na loja).
+   */
+  estoque: z.enum(['COM', 'SEM', 'NEGATIVO', 'BAIXO', 'SEM_MINIMO']).optional(),
 });
 export type FiltroCatalogo = z.infer<typeof filtroCatalogoSchema>;
 

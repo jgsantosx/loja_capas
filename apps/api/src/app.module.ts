@@ -12,6 +12,7 @@ import { FornecedoresModule } from './modulos/fornecedores/fornecedores.module.j
 import { OrganizacaoModule } from './modulos/organizacao/organizacao.module.js';
 import { EstoqueModule } from './modulos/estoque/estoque.module.js';
 import { VendasModule } from './modulos/vendas/vendas.module.js';
+import { ReposicaoModule } from './modulos/reposicao/reposicao.module.js';
 import { ProdutosModule } from './modulos/produtos/produtos.module.js';
 import { SaudeController } from './modulos/saude/saude.controller.js';
 import { UsuariosModule } from './modulos/usuarios/usuarios.module.js';
@@ -50,6 +51,7 @@ export class AppModule {
         ProdutosModule,
         EstoqueModule,
         VendasModule,
+        ReposicaoModule,
       ],
       controllers: [SaudeController],
       providers: [{ provide: APP_FILTER, useClass: FiltroErros }],

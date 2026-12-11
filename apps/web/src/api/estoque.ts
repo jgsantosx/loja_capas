@@ -10,6 +10,7 @@ export const CONSULTAS_ESTOQUE = [
   ['saidas'],
   ['inventarios'],
   ['vendas'],
+  ['reposicao'],
 ];
 
 export interface SaldosDto {

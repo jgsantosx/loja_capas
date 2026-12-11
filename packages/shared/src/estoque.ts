@@ -191,6 +191,9 @@ export interface VariacaoRefDto {
 /** Saldo do SKU na loja ativa (vem junto com o item do catálogo). */
 export interface EstoqueResumoDto {
   quantidade: number;
+  /** Mínimo e máximo da loja ativa (regra R1); `null` = não definido. */
+  minimo: number | null;
+  maximo: number | null;
   localizacao: string | null;
   /** Só para quem movimenta estoque (gerente/admin). */
   custoMedio: number | null;

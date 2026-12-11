@@ -1,7 +1,14 @@
 import { expect, type Page } from '@playwright/test';
 
-/** Sufixo único por execução: o teste pode rodar várias vezes no mesmo banco. */
-export const sufixo = Date.now().toString(36).toUpperCase();
+/**
+ * Sufixo único por execução: o teste pode rodar várias vezes no mesmo banco. Só letras (o
+ * horário em base 26, com os algarismos trocados por Q–Z): com números, um sufixo como
+ * "MXJ913OB" faria a busca "iphone 13" achar também os itens do iPhone 14 pelo SKU.
+ */
+export const sufixo = Date.now()
+  .toString(26)
+  .toUpperCase()
+  .replace(/[0-9]/g, (d) => 'QRSTUVWXYZ'[Number(d)]!);
 
 /** Administrador usado nos testes (E2E_* ou o do seed). */
 export function credenciaisAdmin(): { email: string; senha: string } {

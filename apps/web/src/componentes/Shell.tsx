@@ -1,6 +1,7 @@
 import { type Permissao, ROTULOS_PAPEL, senhaSchema } from '@loja/shared';
 import {
   AppShell,
+  Badge,
   Burger,
   Button,
   Group,
@@ -16,6 +17,7 @@ import {
 import { useForm } from '@mantine/form';
 import { useDisclosure } from '@mantine/hooks';
 import {
+  IconAdjustmentsHorizontal,
   IconBox,
   IconBrush,
   IconCash,
@@ -32,6 +34,7 @@ import {
   IconPackageExport,
   IconPackageImport,
   IconSearch,
+  IconShoppingCart,
   IconStack2,
   IconTag,
   IconTruck,
@@ -39,6 +42,7 @@ import {
 } from '@tabler/icons-react';
 import { Link, Outlet, useLocation } from 'react-router';
 import { api } from '../api/cliente';
+import { useResumoReposicao } from '../api/reposicao';
 import { useLogout, useSessaoAtiva, useTrocarLoja } from '../sessao/sessao';
 import { useMutacao } from './avisos';
 
@@ -65,7 +69,15 @@ const VENDAS: Item[] = [
   { para: '/vendas', rotulo: 'Vendas', icone: IconReceipt, permissao: 'vendas.registrar' },
 ];
 
+const REPOSICAO = '/estoque/reposicao';
+
 const ESTOQUE: Item[] = [
+  {
+    para: REPOSICAO,
+    rotulo: 'Reposição',
+    icone: IconShoppingCart,
+    permissao: 'estoque.consultar',
+  },
   {
     para: '/estoque/entradas',
     rotulo: 'Entradas',
@@ -88,6 +100,12 @@ const ESTOQUE: Item[] = [
     para: '/estoque/importar',
     rotulo: 'Importar planilha',
     icone: IconFileSpreadsheet,
+    permissao: 'estoque.movimentar',
+  },
+  {
+    para: '/estoque/minimo-maximo',
+    rotulo: 'Mínimo e máximo',
+    icone: IconAdjustmentsHorizontal,
     permissao: 'estoque.movimentar',
   },
   {
@@ -135,6 +153,8 @@ export function Shell() {
   const logout = useLogout();
   const trocarLoja = useTrocarLoja();
   const pode = (p: Permissao) => sessao.permissoes.includes(p);
+  const reposicao = useResumoReposicao();
+  const emFalta = reposicao.data ? reposicao.data.semEstoque + reposicao.data.baixo : 0;
   // Item ativo: o de caminho mais específico ("/vendas/nova" marca Vender, não Vendas).
   const casa = (para: string) =>
     para === '/' ? pathname === '/' : pathname === para || pathname.startsWith(`${para}/`);
@@ -149,6 +169,18 @@ export function Shell() {
       to={i.para}
       label={i.rotulo}
       leftSection={<i.icone size={18} />}
+      rightSection={
+        i.para === REPOSICAO && emFalta > 0 ? (
+          <Badge
+            size="sm"
+            color={reposicao.data!.semEstoque > 0 ? 'red' : 'orange'}
+            variant="filled"
+            aria-label={`${emFalta} ${emFalta === 1 ? 'item' : 'itens'} em falta`}
+          >
+            {emFalta}
+          </Badge>
+        ) : undefined
+      }
       active={i.para === ativo}
       onClick={menu.close}
     />
