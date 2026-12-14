@@ -4,12 +4,14 @@ Gestão de estoque para lojas de capinhas, películas e acessórios de celular.
 Arquitetura, modelo de dados, regras de negócio e fases: [docs/arquitetura.md](docs/arquitetura.md).
 
 **Status:** Fases 0 (Fundação), 1 (Cadastros base), 2 (Produtos e interface), 3 (Estoque),
-4 (Vendas) e 5 (Reposição) concluídas: login, perfis, empresa/lojas, usuários, auditoria,
+4 (Vendas), 5 (Reposição) e 6 (Relatórios) concluídas: login, perfis, empresa/lojas, usuários, auditoria,
 catálogo de aparelhos, cadastros, fornecedores, produtos com variações (SKU) e gerador de grade,
 códigos de barras, consulta do catálogo com saldo da loja, entradas, saídas, inventário, extrato,
 conferência, importação de planilha (Excel/CSV) para a carga inicial, caixa com descontos e
 vários pagamentos, cancelamento de venda, autorização do gerente, histórico com fechamento do
-dia, painel de reposição com sugestão de compra e lista por fornecedor, e mínimo/máximo em massa.
+dia, painel de reposição com sugestão de compra e lista por fornecedor, mínimo/máximo em massa,
+e relatórios (resumo, vendas por período, ranking de produtos, estoque parado por aparelho,
+entradas e saídas) com filtros e planilha.
 
 ## Requisitos
 
@@ -62,7 +64,8 @@ apps/api           API NestJS (ESM)
   src/comum        erros, validação Zod → OpenAPI, contexto da requisição
   src/db           schema Drizzle, conexão, migrador
   src/modulos      auth, usuarios, organizacao, auditoria, aparelhos, cadastros, fornecedores, produtos,
-                   estoque (saldos, entradas, saídas, inventário, importação), vendas, reposição
+                   estoque (saldos, entradas, saídas, inventário, importação), vendas, reposição,
+                   relatórios
   drizzle/         migrações SQL versionadas
   test/            testes de integração (HTTP + banco real)
 apps/web           interface React + Mantine (Vite)

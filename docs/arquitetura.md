@@ -159,6 +159,10 @@ autorizacoes        empresa, loja, solicitante, autorizador, acoes[], expira_em,
                     (saldo, mínimo, máximo, último custo), vendas da janela, produtos_fornecedores
                     e da última entrada do item; parâmetros em empresas.configuracoes
                     (diasCoberturaReposicao, janelaMediaVendasDias)
+
+── Relatórios ────────────────────────────────────────────── Fase 6 ✅
+(sem tabelas próprias) consultas sobre vendas, vendas_itens, movimentacoes, entradas, saidas,
+                    inventarios e estoques da loja ativa, com o período nas datas do fuso da empresa
 ```
 
 Futuras (sem fase definida): pedidos de compra, devoluções de cliente, clientes, sessões de caixa,
@@ -381,6 +385,34 @@ A matriz vive em `packages/shared/src/permissoes.ts`. O limite de desconto do ve
   (`estoque_minimo_maximo`, com antes/depois). O administrador ajusta dias de cobertura e janela
   da média na própria tela de reposição.
 - 2026-12-11 — Fase 5 concluída (ver seção 10).
+- 2026-12-14 — Relatórios olham o histórico de duas formas:
+  - **Resultado** (vendas, faturamento, lucro bruto, perdas, compras): só documentos que valem —
+    venda FINALIZADA, saída e entrada CONFIRMADA; o que foi cancelado some da conta.
+  - **Movimento do estoque** ("Entradas e saídas"): cada movimentação conta na data em que
+    aconteceu, estornos inclusive (a venda cancelada aparece em "Vendas" no dia da venda e em
+    "Vendas canceladas" no dia do cancelamento). Assim saldo no início + linhas = saldo no fim,
+    e o saldo é a soma de todos os saldos, negativos inclusive.
+- 2026-12-14 — Custo nos relatórios: cada linha (item de venda, movimentação) é arredondada para
+  centavos antes de somar, `round(quantidade × custo_unitario)`. O detalhe da venda passou a
+  somar do mesmo jeito (antes arredondava o total), para os dois números baterem.
+- 2026-12-14 — Perdas = saídas de avaria/defeito e de perda/extravio confirmadas + faltas de
+  inventário manual, pelo custo. Sobras de inventário aparecem à parte; o inventário da carga por
+  planilha não conta (é a carga inicial, não perda).
+- 2026-12-14 — Estoque parado: item com saldo na loja e sem venda finalizada há N dias (30, 60,
+  90 ou 180; padrão 60). O que nunca vendeu conta desde a primeira movimentação na loja. Saldo
+  negativo não entra. Agrupado por aparelho — modelo, conector (cabo USB-C, carregador…) ou "sem
+  aparelho"; o SKU que serve em vários modelos aparece em cada grupo, mas os totais contam uma vez.
+  Itens inativos entram (o dinheiro continua parado).
+- 2026-12-14 — Filtros dos relatórios: período (atalhos ou datas, até 731 dias; por dia até 366),
+  categoria, tipo, marca do acessório, marca e modelo do aparelho. O filtro de aparelho inclui os
+  itens compatíveis pelo conector (marca Apple pega o cabo USB-C que serve no iPhone 15).
+  Sempre da loja ativa; período padrão: últimos 30 dias. Filtros ficam na URL (o link reabre a
+  mesma visão).
+- 2026-12-14 — Resumo do estoque: valor pelo custo e pelo preço de venda, unidades, SKUs; saldo
+  negativo fica fora desses números e aparece num aviso com quantos SKUs e unidades.
+- 2026-12-14 — Sem biblioteca de gráficos: tabelas com barra proporcional ao valor e exportação
+  em planilha (CSV, separador ";", valores com vírgula, que o Excel brasileiro abre direto).
+- 2026-12-14 — Fase 6 concluída (ver seção 10).
 
 ---
 
@@ -579,3 +611,46 @@ Limitações conhecidas:
 - Itens que a loja deixou de trabalhar continuam como "sem estoque" até receberem máximo 0 ou
   serem inativados.
 - Não há transferência entre lojas; o painel só mostra quanto as outras lojas têm.
+
+### Fase 6 — Relatórios ✅ (2026-12-14)
+
+Entregue (menu Relatórios, gerente e administrador):
+
+- **Resumo**: faturamento, descontos, lucro bruto e margem, número de vendas e ticket médio,
+  unidades vendidas, vendas canceladas (fora da conta); perdas (avaria, perda/extravio, faltas de
+  inventário) pelo custo; estoque agora — valor pelo custo e pela venda, unidades, produtos
+  cadastrados, SKUs sem estoque e com estoque baixo (com link para a reposição).
+- **Vendas**: por dia, semana ou mês, com faturamento, vendas, unidades, descontos, custo, lucro
+  bruto e margem, linha de total e participação por categoria; planilha.
+- **Produtos**: ranking por SKU ou por produto — mais vendidos, maior faturamento, maior lucro,
+  maior saída (vendas + saídas manuais) e mais perdas — com saldo atual, paginado; planilha com
+  todas as linhas.
+- **Estoque parado**: valor, SKUs e unidades parados há 30/60/90/180 dias, por aparelho (clique
+  filtra os itens), com última venda e dias parado; planilha.
+- **Entradas e saídas**: saldo no início, cada tipo de movimentação (entradas, vendas, vendas
+  canceladas, saídas por motivo, inventário, carga por planilha) com unidades e custo, saldo no
+  fim; compras por fornecedor.
+- Filtros comuns: período (atalhos ou datas), categoria, tipo, marca do acessório, marca e modelo
+  do aparelho; no celular os filtros de itens ficam recolhidos.
+
+Rotas novas (`/api/v1`, permissão `relatorios.consultar`): `GET relatorios/resumo` ·
+`GET relatorios/vendas` · `GET relatorios/produtos` · `GET relatorios/estoque-parado` ·
+`GET relatorios/movimento`.
+
+Testes: regras puras (datas e agrupamentos, atalhos de período, limites, margem, ticket médio,
+ordem das linhas do movimento, planilha CSV), integração — o critério da fase, com um histórico
+montado em datas conhecidas (entradas, vendas com desconto, cancelamentos, saídas, inventário) e
+cada relatório conferido número a número, inclusive contra o histórico de vendas e o detalhe da
+venda; fuso (venda às 23h30); agrupamento por dia/semana/mês; filtros; estoque parado com itens
+de vários aparelhos, conector e inativo; saldo negativo; vendedor bloqueado; outra empresa não vê
+nada — e um teste de ponta a ponta (dados pela API, números conferidos em cada aba, filtro que
+sobrevive ao recarregar, planilha baixada).
+
+Limitações conhecidas:
+
+- Um relatório por loja (a ativa); não há visão consolidada de várias lojas.
+- Sem gráficos: tabelas com barras; exportação só em CSV (sem PDF/Excel nativo).
+- Estoque parado olha só vendas (uma saída manual não "mexe" o item).
+- O lucro é bruto: não desconta taxas de cartão, impostos nem despesas da loja.
+- Os números são calculados na hora; com anos de histórico, períodos longos podem ficar lentos
+  (sem tabelas de resumo ainda).

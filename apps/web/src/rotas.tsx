@@ -17,6 +17,7 @@ import { ListaSimples } from './paginas/ListaSimples';
 import { Login } from './paginas/Login';
 import { ProdutoDetalhe } from './paginas/ProdutoDetalhe';
 import { ProdutoNovo } from './paginas/ProdutoNovo';
+import { Relatorios } from './paginas/relatorios/Relatorios';
 import { Produtos } from './paginas/Produtos';
 import { FormasPagamento } from './paginas/vendas/FormasPagamento';
 import { Vender } from './paginas/vendas/Vender';
@@ -102,6 +103,7 @@ export function criarRotas() {
             { path: 'estoque/conferencia', element: <Conferencia /> },
             { path: 'estoque/reposicao', element: <Reposicao /> },
             { path: 'estoque/minimo-maximo', element: <MinimoMaximo /> },
+            { path: 'relatorios', element: <Relatorios /> },
             { path: 'fornecedores', element: <Fornecedores /> },
             { path: 'cadastros/categorias', element: <Categorias /> },
             { path: 'cadastros/aparelhos', element: <Aparelhos /> },

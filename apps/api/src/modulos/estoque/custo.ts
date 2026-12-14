@@ -32,6 +32,16 @@ export function custoDeCentavos(centavos: number): Custo {
   return BigInt(centavos) * ESCALA;
 }
 
+/**
+ * Custo em centavos inteiros, arredondando a metade para longe do zero (como o `round` do
+ * PostgreSQL). Usado no custo de cada linha (item vendido, movimentação) antes de somar.
+ */
+export function centavosDoCusto(custo: Custo): number {
+  const negativo = custo < 0n;
+  const centavos = ((negativo ? -custo : custo) + ESCALA / 2n) / ESCALA;
+  return Number(negativo ? -centavos : centavos);
+}
+
 /** Divisão arredondando metade para cima (numerador ≥ 0, denominador > 0). */
 function dividir(numerador: bigint, denominador: bigint): bigint {
   return (numerador * 2n + denominador) / (denominador * 2n);

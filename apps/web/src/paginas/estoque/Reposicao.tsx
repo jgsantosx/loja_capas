@@ -43,6 +43,7 @@ import { api, mensagemDeErro } from '../../api/cliente';
 import { useFornecedoresReposicao, useListaCompra, useReposicao } from '../../api/reposicao';
 import { avisarErro, avisarSucesso, useMutacao } from '../../componentes/avisos';
 import { ExigeLoja } from '../../componentes/ExigeLoja';
+import { baixarCsv } from '../../componentes/planilha';
 import { Paginacao } from '../../componentes/Paginacao';
 import { usePode, useSessaoAtiva } from '../../sessao/sessao';
 
@@ -656,11 +657,7 @@ function baixarPlanilha(
   itens: ItemReposicaoDto[],
   quantidade: (i: ItemReposicaoDto) => number,
 ) {
-  const campo = (v: string | number | null) => {
-    const texto = v === null ? '' : String(v);
-    return /[";\n]/.test(texto) ? `"${texto.replace(/"/g, '""')}"` : texto;
-  };
-  const linhas = [
+  baixarCsv(`pedido-${fornecedor ?? 'sem-fornecedor'}`, [
     ['Quantidade', 'Código do fornecedor', 'SKU', 'Item', 'Saldo na loja'],
     ...itens
       .filter((i) => quantidade(i) > 0)
@@ -671,17 +668,5 @@ function baixarPlanilha(
         i.variacao.descricao,
         i.saldo,
       ]),
-  ];
-  const csv =
-    String.fromCharCode(0xfeff) + linhas.map((l) => l.map(campo).join(';')).join('\r\n') + '\r\n';
-  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `pedido-${(fornecedor ?? 'sem-fornecedor')
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .replace(/[^a-zA-Z0-9]+/g, '-')
-    .toLowerCase()}.csv`;
-  a.click();
-  URL.revokeObjectURL(url);
+  ]);
 }

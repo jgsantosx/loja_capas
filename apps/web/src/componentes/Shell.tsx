@@ -24,6 +24,7 @@ import {
   IconCreditCard,
   IconReceipt,
   IconCategory,
+  IconChartBar,
   IconChecklist,
   IconChevronDown,
   IconClipboardList,
@@ -61,6 +62,12 @@ const PRINCIPAIS: Item[] = [
     rotulo: 'Fornecedores',
     icone: IconTruck,
     permissao: 'cadastros.gerenciar',
+  },
+  {
+    para: '/relatorios',
+    rotulo: 'Relatórios',
+    icone: IconChartBar,
+    permissao: 'relatorios.consultar',
   },
 ];
 

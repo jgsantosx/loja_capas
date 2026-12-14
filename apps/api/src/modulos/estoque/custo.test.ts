@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  centavosDoCusto,
   custoDeCentavos,
   custoDoBanco,
   custoParaBanco,
@@ -11,6 +12,14 @@ import {
 const c = custoDeCentavos;
 
 describe('conversões de custo', () => {
+  it('centavos inteiros: metade arredonda para longe do zero, como no PostgreSQL', () => {
+    expect(centavosDoCusto(custoDoBanco('1234.4999'))).toBe(1234);
+    expect(centavosDoCusto(custoDoBanco('1234.5000'))).toBe(1235);
+    expect(centavosDoCusto(custoDoBanco('-1234.5000'))).toBe(-1235);
+    expect(centavosDoCusto(custoDoBanco('-1234.4999'))).toBe(-1234);
+    expect(centavosDoCusto(3n * custoDoBanco('333.3333'))).toBe(1000);
+  });
+
   it('ida e volta com o formato NUMERIC do banco', () => {
     for (const texto of ['0.0000', '1234.5678', '99999999.9999', '0.0001', '10.5000']) {
       expect(custoParaBanco(custoDoBanco(texto))).toBe(texto);

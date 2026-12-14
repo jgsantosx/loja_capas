@@ -42,7 +42,12 @@ import {
   proximoNumero,
   refsVariacoes,
 } from '../estoque/comum.js';
-import { custoDoBanco, custoParaBanco, custoParaNumero } from '../estoque/custo.js';
+import {
+  centavosDoCusto,
+  custoDoBanco,
+  custoParaBanco,
+  custoParaNumero,
+} from '../estoque/custo.js';
 import { EstoqueService } from '../estoque/estoque.service.js';
 import { EmpresaService } from '../organizacao/empresa.service.js';
 import { AutorizacoesService, erroAutorizacaoNecessaria } from './autorizacoes.service.js';
@@ -456,9 +461,10 @@ export class VendasService {
     ]);
     const pessoa = (id: string | null | undefined) => (id ? pessoas.get(id)! : null);
     const verCusto = podeVerCusto(ctx);
+    // Cada item arredondado para o centavo, como nos relatórios (somam o mesmo).
     const custoTotal = itens.reduce(
-      (a, i) => a + BigInt(i.quantidade) * custoDoBanco(i.custoUnitario),
-      0n,
+      (a, i) => a + centavosDoCusto(BigInt(i.quantidade) * custoDoBanco(i.custoUnitario)),
+      0,
     );
     return {
       ...this.paraResumo(l),
@@ -486,7 +492,7 @@ export class VendasService {
       })),
       descontoAutorizadoPor: pessoa(l.descontoAutorizadoPor),
       negativoAutorizadoPor: pessoa(negativo?.autorizadoPor),
-      custoTotal: verCusto ? Math.round(custoParaNumero(custoTotal)) : null,
+      custoTotal: verCusto ? custoTotal : null,
       cancelamento: l.canceladoPor
         ? {
             por: pessoa(l.canceladoPor)!,
