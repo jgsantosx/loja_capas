@@ -71,6 +71,20 @@
       "when": 1796994344382,
       "tag": "0009_vendas_historico",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797272463425,
+      "tag": "0010_devolucoes",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797272478402,
+      "tag": "0011_devolucoes_historico",
+      "breakpoints": true
     }
   ]
 }

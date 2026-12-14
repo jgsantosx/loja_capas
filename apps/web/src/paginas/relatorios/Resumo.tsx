@@ -15,7 +15,12 @@ export function Resumo() {
   if (consulta.isError) return <Alert color="red">{mensagemDeErro(consulta.error)}</Alert>;
   if (!consulta.data) return f.periodoValido ? <Loader /> : null;
   const { vendas, perdas, estoque } = consulta.data;
-  const ticket = ticketMedio(vendas.faturamento, vendas.vendas);
+  // Ticket médio das vendas (antes das devoluções, que não são vendas).
+  const ticket = ticketMedio(vendas.bruto - vendas.descontos, vendas.vendas);
+  const avariaDefeito = {
+    unidades: perdas.avaria.unidades + perdas.devolucoesDefeito.unidades,
+    custo: perdas.avaria.custo + perdas.devolucoesDefeito.custo,
+  };
 
   return (
     <Stack gap="lg">
@@ -25,7 +30,11 @@ export function Resumo() {
           <Indicador
             rotulo="Faturamento"
             valor={dinheiro(vendas.faturamento)}
-            detalhe={`Descontos: ${dinheiro(vendas.descontos)}`}
+            detalhe={
+              vendas.devolucoes > 0
+                ? `Descontos ${dinheiro(vendas.descontos)} · devoluções ${dinheiro(vendas.devolucoes)}`
+                : `Descontos: ${dinheiro(vendas.descontos)}`
+            }
           />
           <Indicador
             rotulo="Lucro bruto"
@@ -40,11 +49,15 @@ export function Resumo() {
           <Indicador
             rotulo="Unidades vendidas"
             valor={inteiro(vendas.unidades)}
-            detalhe={
+            detalhe={[
+              vendas.unidadesDevolvidas > 0 &&
+                `${inteiro(vendas.unidadesDevolvidas)} devolvida(s), já descontadas`,
               vendas.canceladas > 0
                 ? `${vendas.canceladas} ${vendas.canceladas === 1 ? 'venda cancelada' : 'vendas canceladas'} (${dinheiro(vendas.valorCancelado)}), fora da conta`
-                : 'Nenhuma venda cancelada'
-            }
+                : 'Nenhuma venda cancelada',
+            ]
+              .filter(Boolean)
+              .join(' · ')}
           />
         </SimpleGrid>
         {f.temFiltroItens && (
@@ -71,8 +84,12 @@ export function Resumo() {
           />
           <Indicador
             rotulo="Avaria / defeito"
-            valor={dinheiro(perdas.avaria.custo)}
-            detalhe={unidades(perdas.avaria.unidades)}
+            valor={dinheiro(avariaDefeito.custo)}
+            detalhe={
+              perdas.devolucoesDefeito.unidades > 0
+                ? `${unidades(avariaDefeito.unidades)}, ${inteiro(perdas.devolucoesDefeito.unidades)} devolvida(s) com defeito`
+                : unidades(avariaDefeito.unidades)
+            }
           />
           <Indicador
             rotulo="Perda / extravio"

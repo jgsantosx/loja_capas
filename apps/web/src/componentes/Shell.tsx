@@ -18,28 +18,29 @@ import { useForm } from '@mantine/form';
 import { useDisclosure } from '@mantine/hooks';
 import {
   IconAdjustmentsHorizontal,
+  IconArrowBackUp,
   IconBox,
   IconBrush,
   IconCash,
-  IconCreditCard,
-  IconReceipt,
   IconCategory,
   IconChartBar,
   IconChecklist,
   IconChevronDown,
   IconClipboardList,
+  IconCreditCard,
   IconDeviceMobile,
   IconFileSpreadsheet,
+  IconKey,
   IconLogout,
   IconPackage,
   IconPackageExport,
   IconPackageImport,
+  IconReceipt,
   IconSearch,
   IconShoppingCart,
   IconStack2,
   IconTag,
   IconTruck,
-  IconKey,
 } from '@tabler/icons-react';
 import { Link, Outlet, useLocation } from 'react-router';
 import { api } from '../api/cliente';
@@ -74,6 +75,12 @@ const PRINCIPAIS: Item[] = [
 const VENDAS: Item[] = [
   { para: '/vendas/nova', rotulo: 'Vender', icone: IconCash, permissao: 'vendas.registrar' },
   { para: '/vendas', rotulo: 'Vendas', icone: IconReceipt, permissao: 'vendas.registrar' },
+  {
+    para: '/devolucoes',
+    rotulo: 'Trocas e devoluções',
+    icone: IconArrowBackUp,
+    permissao: 'vendas.registrar',
+  },
 ];
 
 const REPOSICAO = '/estoque/reposicao';

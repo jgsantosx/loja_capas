@@ -240,21 +240,29 @@ export function trocoDosPagamentos(
 
 /**
  * O que um gerente pode liberar no caixa de um vendedor, digitando e-mail e senha: desconto
- * acima do limite (decisão 10), saldo negativo (regra E4) e cancelamento de venda (V6).
+ * acima do limite (decisão 10), saldo negativo (regra E4), cancelamento de venda (V6) e
+ * devolução em dinheiro (D4).
  */
-export const ACOES_AUTORIZACAO = ['DESCONTO', 'ESTOQUE_NEGATIVO', 'CANCELAR_VENDA'] as const;
+export const ACOES_AUTORIZACAO = [
+  'DESCONTO',
+  'ESTOQUE_NEGATIVO',
+  'CANCELAR_VENDA',
+  'REEMBOLSO',
+] as const;
 export type AcaoAutorizacao = (typeof ACOES_AUTORIZACAO)[number];
 
 export const PERMISSAO_DA_ACAO: Record<AcaoAutorizacao, Permissao> = {
   DESCONTO: 'vendas.desconto_sem_limite',
   ESTOQUE_NEGATIVO: 'estoque.autorizar_negativo',
   CANCELAR_VENDA: 'vendas.cancelar',
+  REEMBOLSO: 'vendas.reembolsar',
 };
 
 export const ROTULOS_ACAO_AUTORIZACAO: Record<AcaoAutorizacao, string> = {
   DESCONTO: 'desconto acima do limite',
   ESTOQUE_NEGATIVO: 'saldo negativo',
   CANCELAR_VENDA: 'cancelamento de venda',
+  REEMBOLSO: 'devolução em dinheiro',
 };
 
 /** Validade de uma autorização: vale para uma operação, nos próximos minutos. */
@@ -305,6 +313,11 @@ export const pagamentoVendaSchema = z
   })
   .strict();
 
+/** Vale-troca usado como pagamento (regra D5): o vale é a devolução que o gerou. */
+export const valeVendaSchema = z
+  .object({ devolucaoId: idSchema, valor: precoSchema.refine((v) => v > 0, 'Informe o valor') })
+  .strict();
+
 export const criarVendaSchema = z
   .object({
     /**
@@ -315,6 +328,7 @@ export const criarVendaSchema = z
     itens: semRepetir(z.array(itemVendaSchema).min(1).max(200)),
     descontoGeral: precoSchema.default(0),
     pagamentos: z.array(pagamentoVendaSchema).max(10).default([]),
+    vales: z.array(valeVendaSchema).max(5).default([]),
     observacao: textoOpcional(300).default(null),
     /** Deixa o saldo ficar negativo (gerente, ou vendedor com autorização). */
     autorizarNegativo: z.boolean().default(false),
@@ -326,7 +340,24 @@ export const criarVendaSchema = z
     for (const p of problemasDaVenda(v.itens, v.descontoGeral)) {
       ctx.addIssue({ code: 'custom', path: p.caminho, message: p.mensagem });
     }
+    const vales = new Set<string>();
+    v.vales.forEach((x, i) => {
+      if (vales.has(x.devolucaoId)) {
+        ctx.addIssue({ code: 'custom', path: ['vales', i], message: 'Vale repetido' });
+      }
+      vales.add(x.devolucaoId);
+    });
+    if (somaVales(v.vales) > calcularVenda(v.itens, v.descontoGeral).total) {
+      ctx.addIssue({ code: 'custom', path: ['vales'], message: MENSAGEM_VALE_SEM_TROCO });
+    }
   });
+
+export const MENSAGEM_VALE_SEM_TROCO =
+  'O vale-troca não dá troco: use no máximo o total da venda (o resto fica no vale).';
+
+export function somaVales(vales: readonly { valor: number }[]): number {
+  return vales.reduce((a, v) => a + v.valor, 0);
+}
 export type CriarVenda = z.infer<typeof criarVendaSchema>;
 
 export const cancelarVendaSchema = z
@@ -371,6 +402,9 @@ export interface ItemVendaDto {
   total: number;
   /** Custo médio na hora da venda (só para gerente/admin). */
   custoUnitario: number | null;
+  /** Já devolvido pelo cliente (devoluções que valem). */
+  quantidadeDevolvida: number;
+  valorDevolvido: number;
 }
 
 export interface PagamentoVendaDto {
@@ -411,6 +445,30 @@ export interface VendaDto extends VendaResumoDto {
   /** Custo total e margem (só para gerente/admin). */
   custoTotal: number | null;
   cancelamento: (CancelamentoDto & { autorizadoPor: UsuarioRefDto | null }) | null;
+  /** Vales-troca usados para pagar esta venda. */
+  vales: { devolucaoId: string; numero: number; valor: number }[];
+  /** Devoluções feitas a partir desta venda (inclusive as canceladas). */
+  devolucoes: {
+    id: string;
+    numero: number;
+    status: 'CONFIRMADA' | 'CANCELADA';
+    valorTotal: number;
+    criadoEm: string;
+  }[];
+}
+
+/** Devoluções registradas no período do fechamento. */
+export interface ResumoDevolucoesDto {
+  quantidade: number;
+  /** Valor devolvido ao cliente (vale + dinheiro). */
+  valor: number;
+  valorVale: number;
+  valorReembolso: number;
+  /** Dinheiro devolvido, por forma (sai da gaveta, da conta…). */
+  reembolsosPorForma: {
+    formaPagamento: { id: string; nome: string; tipo: TipoPagamento };
+    total: number;
+  }[];
 }
 
 /** Totais das vendas finalizadas no filtro (fechamento do dia). */
@@ -421,6 +479,10 @@ export interface ResumoVendasDto {
   porForma: { formaPagamento: { id: string; nome: string; tipo: TipoPagamento }; total: number }[];
   /** Soma do troco devolvido em dinheiro (para conferir a gaveta). */
   troco: number;
+  /** Parte do total paga com vale-troca (não entrou dinheiro). */
+  valesUsados: number;
+  /** Devoluções do período (sem filtro por número de venda); `null` na busca por número. */
+  devolucoes: ResumoDevolucoesDto | null;
 }
 
 export interface ListaVendasDto extends Pagina<VendaResumoDto> {

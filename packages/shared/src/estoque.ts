@@ -15,11 +15,24 @@ const contagemSchema = z.number().int().min(0).max(QUANTIDADE_MAXIMA);
 const dataSchema = z.iso.date();
 
 /** Tipo da movimentação no extrato. */
-export const TIPOS_MOVIMENTACAO = ['ENTRADA', 'SAIDA', 'AJUSTE', 'ESTORNO', 'VENDA'] as const;
+export const TIPOS_MOVIMENTACAO = [
+  'ENTRADA',
+  'SAIDA',
+  'AJUSTE',
+  'ESTORNO',
+  'VENDA',
+  'DEVOLUCAO',
+] as const;
 export type TipoMovimentacao = (typeof TIPOS_MOVIMENTACAO)[number];
 
 /** Documento que gerou a movimentação. */
-export const ORIGENS_MOVIMENTACAO = ['ENTRADA', 'SAIDA', 'INVENTARIO', 'VENDA'] as const;
+export const ORIGENS_MOVIMENTACAO = [
+  'ENTRADA',
+  'SAIDA',
+  'INVENTARIO',
+  'VENDA',
+  'DEVOLUCAO',
+] as const;
 export type OrigemMovimentacao = (typeof ORIGENS_MOVIMENTACAO)[number];
 
 export const MOTIVOS_SAIDA = [

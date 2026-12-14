@@ -116,10 +116,13 @@ export const movimentacoes = pgTable(
     index('movimentacoes_origem_idx').on(t.origemTipo, t.origemId),
     // Uma movimentação só pode ser estornada uma vez.
     uniqueIndex('movimentacoes_estorna_uk').on(t.estornaId),
-    check('movimentacoes_tipo_ck', sql`tipo in ('ENTRADA', 'SAIDA', 'AJUSTE', 'ESTORNO', 'VENDA')`),
+    check(
+      'movimentacoes_tipo_ck',
+      sql`tipo in ('ENTRADA', 'SAIDA', 'AJUSTE', 'ESTORNO', 'VENDA', 'DEVOLUCAO')`,
+    ),
     check(
       'movimentacoes_origem_ck',
-      sql`origem_tipo in ('ENTRADA', 'SAIDA', 'INVENTARIO', 'VENDA')`,
+      sql`origem_tipo in ('ENTRADA', 'SAIDA', 'INVENTARIO', 'VENDA', 'DEVOLUCAO')`,
     ),
     check('movimentacoes_quantidade_ck', sql`quantidade <> 0`),
     check('movimentacoes_custo_ck', sql`custo_unitario >= 0 and custo_medio_apos >= 0`),

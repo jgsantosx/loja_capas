@@ -21,7 +21,7 @@ import {
   TextInput,
   Title,
 } from '@mantine/core';
-import { IconCash } from '@tabler/icons-react';
+import { IconArrowBackUp, IconCash } from '@tabler/icons-react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -171,6 +171,14 @@ export function Vendas() {
                       <Text fw={500}>{formatarPreco(f.total)}</Text>
                     </div>
                   ))}
+                  {resumo.valesUsados > 0 && (
+                    <div>
+                      <Text size="sm" c="dimmed">
+                        Vale-troca
+                      </Text>
+                      <Text fw={500}>{formatarPreco(resumo.valesUsados)}</Text>
+                    </div>
+                  )}
                   {resumo.troco > 0 && (
                     <div>
                       <Text size="sm" c="dimmed">
@@ -179,6 +187,39 @@ export function Vendas() {
                       <Text fw={500}>{formatarPreco(resumo.troco)}</Text>
                     </div>
                   )}
+                </Group>
+              </>
+            )}
+            {resumo.devolucoes && resumo.devolucoes.quantidade > 0 && (
+              <>
+                <Text size="xs" fw={700} c="dimmed" tt="uppercase" mt="md" mb={4}>
+                  Devoluções no período
+                </Text>
+                <Group gap="xl">
+                  <div>
+                    <Text size="sm" c="dimmed">
+                      {resumo.devolucoes.quantidade === 1
+                        ? '1 devolução'
+                        : `${resumo.devolucoes.quantidade} devoluções`}
+                    </Text>
+                    <Text fw={500}>− {formatarPreco(resumo.devolucoes.valor)}</Text>
+                  </div>
+                  {resumo.devolucoes.valorVale > 0 && (
+                    <div>
+                      <Text size="sm" c="dimmed">
+                        Em vale-troca
+                      </Text>
+                      <Text fw={500}>{formatarPreco(resumo.devolucoes.valorVale)}</Text>
+                    </div>
+                  )}
+                  {resumo.devolucoes.reembolsosPorForma.map((f) => (
+                    <div key={f.formaPagamento.id}>
+                      <Text size="sm" c="dimmed">
+                        Devolvido em {f.formaPagamento.nome}
+                      </Text>
+                      <Text fw={500}>− {formatarPreco(f.total)}</Text>
+                    </div>
+                  ))}
                 </Group>
               </>
             )}
@@ -287,6 +328,9 @@ export function VendaDetalhe() {
   if (consulta.isError) return <Alert color="red">{mensagemDeErro(consulta.error)}</Alert>;
   const v = consulta.data;
   const lucro = v.custoTotal === null ? null : v.total - v.custoTotal;
+  const comDevolucao = v.devolucoes.some((d) => d.status === 'CONFIRMADA');
+  const algoADevolver = v.itens.some((i) => i.quantidadeDevolvida < i.quantidade);
+  const devolvido = v.itens.some((i) => i.quantidadeDevolvida > 0);
 
   return (
     <ExigeLoja>
@@ -299,11 +343,23 @@ export function VendaDetalhe() {
             <Title order={2}>Venda {v.numero}</Title>
             <SeloStatus status={v.status} />
           </Group>
-          {v.status === 'FINALIZADA' && (
-            <Button variant="default" color="red" onClick={() => setCancelando(true)}>
-              Cancelar venda
-            </Button>
-          )}
+          <Group>
+            {v.status === 'FINALIZADA' && algoADevolver && (
+              <Button
+                component={Link}
+                to={`/vendas/${v.id}/devolver`}
+                variant="light"
+                leftSection={<IconArrowBackUp size={16} />}
+              >
+                Devolver ou trocar
+              </Button>
+            )}
+            {v.status === 'FINALIZADA' && !comDevolucao && (
+              <Button variant="default" color="red" onClick={() => setCancelando(true)}>
+                Cancelar venda
+              </Button>
+            )}
+          </Group>
         </Group>
 
         <Paper withBorder p="md">
@@ -349,6 +405,38 @@ export function VendaDetalhe() {
           </Alert>
         )}
 
+        {v.devolucoes.length > 0 && (
+          <Paper withBorder p="md">
+            <Text fw={500} mb="xs">
+              Devoluções
+            </Text>
+            <Stack gap={4}>
+              {v.devolucoes.map((d) => (
+                <Group key={d.id} justify="space-between">
+                  <Group gap="xs">
+                    <Anchor component={Link} to={`/devolucoes/${d.id}`} size="sm">
+                      Devolução {d.numero}
+                    </Anchor>
+                    <Text size="sm" c="dimmed">
+                      {dataHora(d.criadoEm)}
+                    </Text>
+                    {d.status === 'CANCELADA' && <SeloStatus status={d.status} />}
+                  </Group>
+                  <Text size="sm" td={d.status === 'CANCELADA' ? 'line-through' : undefined}>
+                    {formatarPreco(d.valorTotal)}
+                  </Text>
+                </Group>
+              ))}
+            </Stack>
+            {comDevolucao && v.status === 'FINALIZADA' && (
+              <Text size="xs" c="dimmed" mt="xs">
+                Venda com devolução não é cancelada: devolva os itens que faltam, ou cancele a
+                devolução antes.
+              </Text>
+            )}
+          </Paper>
+        )}
+
         <Paper withBorder>
           <Table.ScrollContainer minWidth={640}>
             <Table verticalSpacing="xs">
@@ -359,6 +447,7 @@ export function VendaDetalhe() {
                   <Table.Th ta="right">Preço</Table.Th>
                   <Table.Th ta="right">Desconto</Table.Th>
                   <Table.Th ta="right">Total</Table.Th>
+                  {devolvido && <Table.Th ta="right">Devolvido</Table.Th>}
                   {v.custoTotal !== null && <Table.Th ta="right">Custo</Table.Th>}
                 </Table.Tr>
               </Table.Thead>
@@ -381,6 +470,13 @@ export function VendaDetalhe() {
                         : '—'}
                     </Table.Td>
                     <Table.Td ta="right">{formatarPreco(i.total)}</Table.Td>
+                    {devolvido && (
+                      <Table.Td ta="right">
+                        {i.quantidadeDevolvida > 0
+                          ? `${i.quantidadeDevolvida} (${formatarPreco(i.valorDevolvido)})`
+                          : '—'}
+                      </Table.Td>
+                    )}
                     {i.custoUnitario !== null && (
                       <Table.Td ta="right">
                         {formatarPreco(Math.round(i.custoUnitario * i.quantidade))}
@@ -419,7 +515,15 @@ export function VendaDetalhe() {
                 <Text size="sm">{formatarPreco(p.valor)}</Text>
               </Group>
             ))}
-            {v.pagamentos.length === 0 && (
+            {v.vales.map((x) => (
+              <Group key={x.devolucaoId} justify="space-between">
+                <Anchor component={Link} to={`/devolucoes/${x.devolucaoId}`} size="sm">
+                  Vale-troca nº {x.numero}
+                </Anchor>
+                <Text size="sm">{formatarPreco(x.valor)}</Text>
+              </Group>
+            ))}
+            {v.pagamentos.length === 0 && v.vales.length === 0 && (
               <Text size="sm" c="dimmed">
                 Sem pagamento (venda de valor zero).
               </Text>

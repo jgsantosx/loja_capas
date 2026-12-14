@@ -41,12 +41,37 @@ export interface LinhaPagamento {
   valorRecebido: number | null;
 }
 
+/** Vale-troca lançado no caixa (o número é o da devolução), com o saldo que tinha ao ler. */
+export interface LinhaVale {
+  devolucaoId: string;
+  numero: number;
+  saldo: number;
+}
+
+/**
+ * Quanto de cada vale entra na venda: na ordem em que foram lidos, até o total (o vale não dá
+ * troco, o resto fica nele). Recalculado a cada mudança do carrinho.
+ */
+export function valesAplicados(
+  vales: LinhaVale[],
+  total: number,
+): (LinhaVale & { valor: number })[] {
+  let resta = total;
+  return vales.map((v) => {
+    const valor = Math.max(0, Math.min(v.saldo, resta));
+    resta -= valor;
+    return { ...v, valor };
+  });
+}
+
 export interface Carrinho {
   /** Chave de idempotência (regra V2): a mesma enquanto a venda não for gravada. */
   chave: string;
   itens: LinhaVenda[];
   descontoGeral: string;
   pagamentos: LinhaPagamento[];
+  /** Ausente em carrinhos guardados antes da Fase 7. */
+  vales?: LinhaVale[];
   observacao: string;
 }
 
@@ -55,6 +80,7 @@ export const carrinhoVazio = (): Carrinho => ({
   itens: [],
   descontoGeral: '',
   pagamentos: [],
+  vales: [],
   observacao: '',
 });
 

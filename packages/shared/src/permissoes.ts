@@ -31,6 +31,8 @@ export const MATRIZ_PERMISSOES = {
   'vendas.cancelar': GESTAO,
   /** Sem esta permissão, o desconto é limitado por `descontoMaximoVendedorPct`. */
   'vendas.desconto_sem_limite': GESTAO,
+  /** Devolver dinheiro ao cliente numa devolução (sem ela, só vale-troca). */
+  'vendas.reembolsar': GESTAO,
   'relatorios.consultar': GESTAO,
 } as const satisfies Record<string, readonly Papel[]>;
 

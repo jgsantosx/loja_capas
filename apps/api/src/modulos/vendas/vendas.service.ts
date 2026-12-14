@@ -10,8 +10,11 @@ import {
   type ListaVendasDto,
   type ParametrosVendaDto,
   percentualDesconto,
+  MENSAGEM_VALE_SEM_TROCO,
   problemaNosPagamentos,
+  type ResumoDevolucoesDto,
   type ResumoVendasDto,
+  somaVales,
   trocoDosPagamentos,
   type VendaDto,
   type VendaResumoDto,
@@ -26,6 +29,7 @@ import {
 } from '../../comum/erros.js';
 import { BANCO, type Banco, type Executor } from '../../db/banco.js';
 import {
+  devolucoes,
   formasPagamento,
   movimentacoes,
   produtos,
@@ -34,6 +38,7 @@ import {
   vendas,
   vendasItens,
   vendasPagamentos,
+  vendasVales,
 } from '../../db/schema/index.js';
 import {
   exigirLoja,
@@ -51,6 +56,7 @@ import {
 import { EstoqueService } from '../estoque/estoque.service.js';
 import { EmpresaService } from '../organizacao/empresa.service.js';
 import { AutorizacoesService, erroAutorizacaoNecessaria } from './autorizacoes.service.js';
+import { DevolucoesService } from './devolucoes.service.js';
 import { FormasPagamentoService } from './formas-pagamento.service.js';
 
 const VENDA_ID = sql.raw('"vendas"."id"');
@@ -70,6 +76,7 @@ export class VendasService {
     private readonly empresa: EmpresaService,
     private readonly formas: FormasPagamentoService,
     private readonly autorizacoes: AutorizacoesService,
+    private readonly devolucoes: DevolucoesService,
   ) {}
 
   async parametros(ctx: Contexto): Promise<ParametrosVendaDto> {
@@ -141,6 +148,12 @@ export class VendasService {
     }
 
     const calculo = calcularVenda(dados.itens, dados.descontoGeral);
+    // Vale-troca paga parte do total, sem troco (regra D5); o resto vai nos pagamentos.
+    const totalVales = somaVales(dados.vales);
+    if (totalVales > calculo.total) {
+      throw new ErroRegraNegocio('VALE_SEM_TROCO', MENSAGEM_VALE_SEM_TROCO);
+    }
+    await this.devolucoes.reservarVales(tx, lojaId, dados.vales);
 
     // Pagamentos (regra V5).
     const formas = await this.formas.ativas(
@@ -152,7 +165,7 @@ export class VendasService {
       ...p,
       tipo: formas.get(p.formaPagamentoId)!.tipo,
     }));
-    const problema = problemaNosPagamentos(calculo.total, pagamentos);
+    const problema = problemaNosPagamentos(calculo.total - totalVales, pagamentos);
     if (problema) throw new ErroRegraNegocio('PAGAMENTO_INVALIDO', problema);
 
     // O que o usuário não pode fazer sozinho precisa de autorização do gerente.
@@ -212,6 +225,15 @@ export class VendasService {
     // A outra requisição com a mesma chave terminou primeiro: esta é desfeita.
     if (gravada.length === 0) throw new VendaJaGravada();
     if (autorizador) await this.autorizacoes.registrarUso(tx, dados.autorizacaoId!, vendaId!);
+    if (dados.vales.length > 0) {
+      await tx.insert(vendasVales).values(
+        dados.vales.map((v) => ({
+          vendaId: vendaId!,
+          devolucaoId: v.devolucaoId,
+          valor: v.valor,
+        })),
+      );
+    }
 
     const baixas = await this.estoque.movimentar(tx, ctx, {
       lojaId,
@@ -284,6 +306,19 @@ export class VendasService {
       if (!atual) throw new ErroNaoEncontrado('Venda');
       if (atual.status === 'CANCELADA') {
         throw new ErroConflito(`A venda ${atual.numero} já foi cancelada.`, 'JA_CANCELADA');
+      }
+      // Com devolução, os itens devolvidos já voltaram: cancelar devolveria de novo (D8).
+      const [devolucao] = await tx
+        .select({ numero: devolucoes.numero })
+        .from(devolucoes)
+        .where(and(eq(devolucoes.vendaId, id), eq(devolucoes.status, 'CONFIRMADA')))
+        .orderBy(asc(devolucoes.numero))
+        .limit(1);
+      if (devolucao) {
+        throw new ErroRegraNegocio(
+          'VENDA_COM_DEVOLUCAO',
+          `A venda ${atual.numero} tem a devolução ${devolucao.numero}. Para desfazer o resto, devolva os itens que faltam; para cancelar a venda, cancele a devolução antes.`,
+        );
       }
       let autorizador: string | null = null;
       if (!ctx.permissoes.has('vendas.cancelar')) {
@@ -361,7 +396,7 @@ export class VendasService {
     const finalizadas = and(semStatus, eq(vendas.status, 'FINALIZADA'));
     const contaResumo = filtro.status === 'CANCELADA' ? sql`false` : finalizadas;
 
-    const [linhas, total, [totais], porForma] = await Promise.all([
+    const [linhas, total, [totais], porForma, [vales], devolucoesDoPeriodo] = await Promise.all([
       this.consultaResumo(this.banco)
         .where(onde)
         .orderBy(desc(vendas.numero))
@@ -390,6 +425,13 @@ export class VendasService {
         .where(contaResumo)
         .groupBy(formasPagamento.id)
         .orderBy(asc(formasPagamento.criadoEm)),
+      this.banco
+        .select({ total: sql<number>`coalesce(sum(${vendasVales.valor}), 0)::int` })
+        .from(vendasVales)
+        .innerJoin(vendas, eq(vendas.id, vendasVales.vendaId))
+        .where(contaResumo),
+      // Devoluções do período (gaveta: o dinheiro devolvido sai dela); na busca por número, não.
+      filtro.numero ? Promise.resolve(null) : this.devolucoesDoPeriodo(lojaId, filtro, fusoHorario),
     ]);
     const resumo: ResumoVendasDto = {
       quantidade: totais!.quantidade,
@@ -400,6 +442,8 @@ export class VendasService {
         formaPagamento: { id: f.id, nome: f.nome, tipo: f.tipo },
         total: f.total,
       })),
+      valesUsados: vales!.total,
+      devolucoes: devolucoesDoPeriodo,
     };
     return {
       itens: linhas.map((l) => this.paraResumo(l)),
@@ -407,6 +451,48 @@ export class VendasService {
       pagina: filtro.pagina,
       porPagina: filtro.porPagina,
       resumo,
+    };
+  }
+
+  private async devolucoesDoPeriodo(
+    lojaId: string,
+    filtro: FiltroVendas,
+    fuso: string,
+  ): Promise<ResumoDevolucoesDto> {
+    const dia = sql`(${devolucoes.criadoEm} at time zone ${fuso})::date`;
+    const c: SQL[] = [eq(devolucoes.lojaId, lojaId), eq(devolucoes.status, 'CONFIRMADA')];
+    if (filtro.de) c.push(sql`${dia} >= ${filtro.de}::date`);
+    if (filtro.ate) c.push(sql`${dia} <= ${filtro.ate}::date`);
+    const onde = and(...c);
+    const [[t], porForma] = await Promise.all([
+      this.banco
+        .select({
+          quantidade: sql<number>`count(*)::int`,
+          valor: sql<number>`coalesce(sum(${devolucoes.valorTotal}), 0)::int`,
+          valorVale: sql<number>`coalesce(sum(${devolucoes.valorVale}), 0)::int`,
+          valorReembolso: sql<number>`coalesce(sum(${devolucoes.valorReembolso}), 0)::int`,
+        })
+        .from(devolucoes)
+        .where(onde),
+      this.banco
+        .select({
+          id: formasPagamento.id,
+          nome: formasPagamento.nome,
+          tipo: formasPagamento.tipo,
+          total: sql<number>`sum(${devolucoes.valorReembolso})::int`,
+        })
+        .from(devolucoes)
+        .innerJoin(formasPagamento, eq(formasPagamento.id, devolucoes.formaReembolsoId))
+        .where(onde)
+        .groupBy(formasPagamento.id)
+        .orderBy(asc(formasPagamento.criadoEm)),
+    ]);
+    return {
+      ...t!,
+      reembolsosPorForma: porForma.map((f) => ({
+        formaPagamento: { id: f.id, nome: f.nome, tipo: f.tipo },
+        total: f.total,
+      })),
     };
   }
 
@@ -448,6 +534,28 @@ export class VendasService {
         ),
       )
       .limit(1);
+    const devolvidos = await this.devolucoes.devolvidosPorItem(executor, [id]);
+    const vales = await executor
+      .select({
+        devolucaoId: vendasVales.devolucaoId,
+        numero: devolucoes.numero,
+        valor: vendasVales.valor,
+      })
+      .from(vendasVales)
+      .innerJoin(devolucoes, eq(devolucoes.id, vendasVales.devolucaoId))
+      .where(eq(vendasVales.vendaId, id))
+      .orderBy(asc(devolucoes.numero));
+    const devolucoesDaVenda = await executor
+      .select({
+        id: devolucoes.id,
+        numero: devolucoes.numero,
+        status: devolucoes.status,
+        valorTotal: devolucoes.valorTotal,
+        criadoEm: devolucoes.criadoEm,
+      })
+      .from(devolucoes)
+      .where(eq(devolucoes.vendaId, id))
+      .orderBy(asc(devolucoes.numero));
     const refs = await refsVariacoes(
       executor,
       ctx.empresaId,
@@ -481,6 +589,8 @@ export class VendasService {
         descontoRateado: i.descontoRateado,
         total: i.total,
         custoUnitario: verCusto ? custoParaNumero(custoDoBanco(i.custoUnitario)) : null,
+        quantidadeDevolvida: devolvidos.get(i.id)?.quantidade ?? 0,
+        valorDevolvido: devolvidos.get(i.id)?.valor ?? 0,
       })),
       pagamentos: pagamentos.map((p) => ({
         id: p.id,
@@ -501,6 +611,8 @@ export class VendasService {
             autorizadoPor: pessoa(l.cancelamentoAutorizadoPor),
           }
         : null,
+      vales,
+      devolucoes: devolucoesDaVenda.map((d) => ({ ...d, criadoEm: d.criadoEm.toISOString() })),
     };
   }
 
@@ -526,11 +638,12 @@ export class VendasService {
         cancelamentoAutorizadoPor: vendas.cancelamentoAutorizadoPor,
         quantidadeItens: sql<number>`(select count(*)::int from vendas_itens i where i.venda_id = ${VENDA_ID})`,
         quantidadeUnidades: sql<number>`(select coalesce(sum(i.quantidade), 0)::int from vendas_itens i where i.venda_id = ${VENDA_ID})`,
-        formasPagamento: sql<
-          string | null
-        >`(select string_agg(distinct f.nome, ' + ' order by f.nome)
-          from vendas_pagamentos p join formas_pagamento f on f.id = p.forma_pagamento_id
-          where p.venda_id = ${VENDA_ID})`,
+        formasPagamento: sql<string | null>`(select string_agg(x.nome, ' + ' order by x.nome)
+          from (select distinct f.nome
+                  from vendas_pagamentos p join formas_pagamento f on f.id = p.forma_pagamento_id
+                 where p.venda_id = ${VENDA_ID}
+                union
+                select 'Vale-troca' from vendas_vales vv where vv.venda_id = ${VENDA_ID}) x)`,
       })
       .from(vendas)
       .innerJoin(usuarios, eq(usuarios.id, vendas.vendedorId))

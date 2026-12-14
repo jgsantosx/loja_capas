@@ -359,6 +359,8 @@ describe('critério da fase: os números batem com o histórico', () => {
       unidades: 4,
       bruto: 2 * 4990 + 8990 + 2990,
       descontos: 990,
+      devolucoes: 0,
+      unidadesDevolvidas: 0,
       faturamento: 2 * 4990 + 8990 - 990 + 2990,
       custo: 2 * 1000 + 2000 + 500,
       lucroBruto: 20970 - 4500,
@@ -386,6 +388,7 @@ describe('critério da fase: os números batem com o histórico', () => {
     expect(r.perdas).toEqual({
       avaria: { unidades: 1, custo: 2000 },
       perda: { unidades: 0, custo: 0 },
+      devolucoesDefeito: { unidades: 0, custo: 0 },
       faltasInventario: { unidades: 2, custo: 2000 },
       total: { unidades: 3, custo: 4000 },
       sobrasInventario: { unidades: 1, custo: 2000 },

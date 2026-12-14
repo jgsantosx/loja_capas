@@ -17,6 +17,7 @@ import type { Contexto } from '../../comum/contexto.js';
 import { ErroRegraNegocio, ErroSemPermissao } from '../../comum/erros.js';
 import { BANCO, type Banco, type Executor } from '../../db/banco.js';
 import {
+  devolucoes,
   entradas,
   estoques,
   fornecedores,
@@ -407,6 +408,7 @@ export class EstoqueService {
           inventarioNumero: inventarios.numero,
           inventarioOrigem: inventarios.origem,
           vendaNumero: vendas.numero,
+          devolucaoNumero: devolucoes.numero,
         })
         .from(movimentacoes)
         .innerJoin(usuarios, eq(usuarios.id, movimentacoes.usuarioId))
@@ -431,6 +433,10 @@ export class EstoqueService {
         .leftJoin(
           vendas,
           and(eq(movimentacoes.origemTipo, 'VENDA'), eq(vendas.id, movimentacoes.origemId)),
+        )
+        .leftJoin(
+          devolucoes,
+          and(eq(movimentacoes.origemTipo, 'DEVOLUCAO'), eq(devolucoes.id, movimentacoes.origemId)),
         )
         .where(onde)
         .orderBy(desc(movimentacoes.id))
@@ -460,6 +466,9 @@ export class EstoqueService {
         } else if (l.origemTipo === 'VENDA') {
           numero = l.vendaNumero!;
           descricao = `Venda ${numero}`;
+        } else if (l.origemTipo === 'DEVOLUCAO') {
+          numero = l.devolucaoNumero!;
+          descricao = `Devolução de cliente ${numero}`;
         }
         if (l.tipo === 'ESTORNO') descricao = `Cancelamento: ${descricao}`;
         return {

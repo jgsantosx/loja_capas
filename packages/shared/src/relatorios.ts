@@ -280,17 +280,24 @@ export function ticketMedio(faturamento: number, vendas: number): number | null 
 
 /* ── Respostas ────────────────────────────────────────────────────────────── */
 
-/** Vendas finalizadas (as canceladas não contam), somadas pelos itens. */
+/**
+ * Vendas finalizadas (as canceladas não contam), somadas pelos itens, menos as devoluções do
+ * período (regra D7: a devolução conta na data em que foi feita).
+ */
 export interface TotaisVendasDto {
   /** Vendas com ao menos um item do filtro. */
   vendas: number;
+  /** Unidades vendidas menos as devolvidas. */
   unidades: number;
   /** Quantidade × preço de tabela, antes dos descontos. */
   bruto: number;
   descontos: number;
-  /** O que entrou: bruto − descontos. */
+  /** Valor devolvido aos clientes (vale ou dinheiro) no período. */
+  devolucoes: number;
+  unidadesDevolvidas: number;
+  /** O que ficou: bruto − descontos − devoluções. */
   faturamento: number;
-  /** Custo das mercadorias vendidas (custo médio na hora da venda). */
+  /** Custo das mercadorias vendidas, menos o dos itens devolvidos. */
   custo: number;
   lucroBruto: number;
   /** Unidades vendidas com custo zero (entraram sem custo): o lucro delas está superestimado. */
@@ -303,10 +310,14 @@ export interface QuantidadeCustoDto {
   custo: number;
 }
 
-/** Perdas do período: saídas por avaria e por perda, e faltas encontradas no inventário. */
+/**
+ * Perdas do período: saídas por avaria e por perda, itens devolvidos com defeito e faltas
+ * encontradas no inventário.
+ */
 export interface PerdasDto {
   avaria: QuantidadeCustoDto;
   perda: QuantidadeCustoDto;
+  devolucoesDefeito: QuantidadeCustoDto;
   faltasInventario: QuantidadeCustoDto;
   total: QuantidadeCustoDto;
   /** Sobras do inventário (não descontadas das perdas; mostradas ao lado). */
@@ -425,6 +436,8 @@ export const TIPOS_LINHA_MOVIMENTO = [
   'ENTRADA_CANCELADA',
   'VENDA',
   'VENDA_CANCELADA',
+  'DEVOLUCAO',
+  'DEVOLUCAO_CANCELADA',
   'SAIDA',
   'SAIDA_CANCELADA',
   'INVENTARIO_SOBRA',
@@ -464,6 +477,8 @@ const ROTULOS_LINHA: Record<TipoLinhaMovimento, string> = {
   ENTRADA_CANCELADA: 'Entradas canceladas',
   VENDA: 'Vendas',
   VENDA_CANCELADA: 'Vendas canceladas (voltaram ao estoque)',
+  DEVOLUCAO: 'Devoluções de clientes (voltaram ao estoque)',
+  DEVOLUCAO_CANCELADA: 'Devoluções canceladas',
   SAIDA: 'Saídas',
   SAIDA_CANCELADA: 'Saídas canceladas (voltaram ao estoque)',
   INVENTARIO_SOBRA: 'Inventário: sobras',

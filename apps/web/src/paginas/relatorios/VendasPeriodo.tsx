@@ -104,9 +104,10 @@ export function VendasPeriodo() {
             />
           )}
           <Text size="xs" c="dimmed">
-            Só vendas finalizadas: as canceladas ficam fora. O faturamento já desconta os descontos;
-            o lucro bruto é o faturamento menos o custo das mercadorias vendidas (o custo médio na
-            hora da venda).
+            Só vendas finalizadas: as canceladas ficam fora. O faturamento já desconta os descontos
+            e as devoluções (no dia em que o cliente devolveu); o lucro bruto é o faturamento menos
+            o custo das mercadorias vendidas (o custo médio na hora da venda), sem o custo do que
+            foi devolvido.
           </Text>
         </>
       )}
@@ -131,6 +132,8 @@ function TabelaVendas({
   comParticipacao?: boolean;
 }) {
   const maior = Math.max(0, ...linhas.map((l) => l.faturamento));
+  // A coluna de devoluções só aparece quando houve alguma.
+  const comDevolucoes = total.devolucoes > 0;
   return (
     <Table.ScrollContainer minWidth={760}>
       <Table striped highlightOnHover>
@@ -139,6 +142,7 @@ function TabelaVendas({
             <Table.Th>{titulo}</Table.Th>
             <Table.Th style={{ ...NUMERO, width: '32%' }}>Faturamento</Table.Th>
             {comParticipacao && <Table.Th style={NUMERO}>Participação</Table.Th>}
+            {comDevolucoes && <Table.Th style={NUMERO}>Devoluções</Table.Th>}
             <Table.Th style={NUMERO}>Vendas</Table.Th>
             <Table.Th style={NUMERO}>Unidades</Table.Th>
             <Table.Th style={NUMERO}>Lucro bruto</Table.Th>
@@ -159,6 +163,11 @@ function TabelaVendas({
               {comParticipacao && (
                 <Table.Td style={NUMERO}>{participacao(l.faturamento, total.faturamento)}</Table.Td>
               )}
+              {comDevolucoes && (
+                <Table.Td style={NUMERO}>
+                  {l.devolucoes > 0 ? `− ${dinheiro(l.devolucoes)}` : '—'}
+                </Table.Td>
+              )}
               <Table.Td style={NUMERO}>{inteiro(l.vendas)}</Table.Td>
               <Table.Td style={NUMERO}>{inteiro(l.unidades)}</Table.Td>
               <Table.Td style={NUMERO}>{dinheiro(l.lucroBruto)}</Table.Td>
@@ -171,6 +180,7 @@ function TabelaVendas({
             <Table.Tr fw={600}>
               <Table.Td>Total</Table.Td>
               <Table.Td style={NUMERO}>{dinheiro(total.faturamento)}</Table.Td>
+              {comDevolucoes && <Table.Td style={NUMERO}>− {dinheiro(total.devolucoes)}</Table.Td>}
               <Table.Td style={NUMERO}>{inteiro(total.vendas)}</Table.Td>
               <Table.Td style={NUMERO}>{inteiro(total.unidades)}</Table.Td>
               <Table.Td style={NUMERO}>{dinheiro(total.lucroBruto)}</Table.Td>
@@ -190,6 +200,7 @@ function baixarPlanilhaVendas(dados: VendasPeriodoDto, periodo: { de: string; at
     t.unidades,
     valorPlanilha(t.bruto),
     valorPlanilha(t.descontos),
+    valorPlanilha(t.devolucoes),
     valorPlanilha(t.faturamento),
     valorPlanilha(t.custo),
     valorPlanilha(t.lucroBruto),
@@ -201,6 +212,7 @@ function baixarPlanilhaVendas(dados: VendasPeriodoDto, periodo: { de: string; at
       'Unidades',
       'Valor bruto',
       'Descontos',
+      'Devoluções',
       'Faturamento',
       'Custo',
       'Lucro bruto',

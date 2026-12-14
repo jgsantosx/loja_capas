@@ -163,10 +163,21 @@ autorizacoes        empresa, loja, solicitante, autorizador, acoes[], expira_em,
 ── Relatórios ────────────────────────────────────────────── Fase 6 ✅
 (sem tabelas próprias) consultas sobre vendas, vendas_itens, movimentacoes, entradas, saidas,
                     inventarios e estoques da loja ativa, com o período nas datas do fuso da empresa
+
+── Trocas e devoluções ───────────────────────────────────── Fase 7 ✅
+devolucoes          id, loja_id, numero(sequencial/loja; é também o número do vale), venda_id,
+                    status(CONFIRMADA|CANCELADA), motivo, valor_total = valor_vale + valor_reembolso,
+                    forma_reembolso_id(só com reembolso), reembolso_autorizado_por,
+                    chave_idempotencia(única/empresa), criado_por/em, cancelado_por/em,
+                    motivo_cancelamento (só muda de CONFIRMADA para CANCELADA, por gatilho)
+devolucoes_itens    devolucao_id, venda_item_id(uma vez por devolução), variacao_id, quantidade, valor,
+                    custo_unitario(o da venda), destino(ESTOQUE|DEFEITO) (somente INSERT)
+vendas_vales        venda_id, devolucao_id, valor (vale-troca usado como pagamento; somente INSERT)
+                    saldo do vale = valor_vale − usos em vendas FINALIZADAS (calculado na consulta)
 ```
 
-Futuras (sem fase definida): pedidos de compra, devoluções de cliente, clientes, sessões de caixa,
-kits, transferências entre lojas, notas fiscais.
+Futuras (sem fase definida): pedidos de compra, clientes, sessões de caixa, kits, transferências
+entre lojas, notas fiscais.
 
 ---
 
@@ -197,6 +208,17 @@ kits, transferências entre lojas, notas fiscais.
 - V5. Soma dos pagamentos = total; troco só em dinheiro.
 - V6. Cancelamento: status CANCELADA, estorno por item, quem/por quê registrados; uma vez só; gerente/admin.
 - V7. Numeração sequencial por loja.
+
+**Trocas e devoluções** (Fase 7)
+
+- D1. A devolução é de uma venda FINALIZADA da loja ativa, item a item; cada item devolve no máximo o vendido menos o já devolvido (devoluções confirmadas). A venda fica travada durante a gravação; mesma chave de idempotência = mesma devolução.
+- D2. Valor = o que o cliente pagou pelo item, proporcional à quantidade, já com os descontos (o do item e a parte do desconto geral). O arredondamento é sobre o acumulado: devolver tudo, de uma vez ou aos poucos, soma exatamente o total do item.
+- D3. Item que volta ao estoque entra por uma movimentação DEVOLUCAO ao custo da venda (entra na média). Item com defeito não volta ao estoque e conta como perda, pelo custo da venda.
+- D4. Restituição: vale-troca (qualquer vendedor) ou devolução do dinheiro por uma forma de pagamento (gerente/admin, ou vendedor com a liberação do gerente no caixa).
+- D5. Vale-troca: o número é o da devolução; vale só na loja da devolução e não vence. Paga vendas como um pagamento, sem troco (no máximo o total da venda); o resto fica no vale. Saldo = valor do vale − usos em vendas finalizadas: cancelar a venda devolve o valor ao vale. Dois caixas usando o mesmo vale ao mesmo tempo: o segundo espera e vê o saldo que sobrou.
+- D6. Cancelar a devolução (gerente/admin, com motivo): os itens que voltaram ao estoque saem de novo (estorno; saldo negativo segue a regra E4). Não é possível se o vale já pagou uma venda finalizada.
+- D7. Nos relatórios, a devolução conta na data em que aconteceu: faturamento = bruto − descontos − devoluções, e o custo do que voltou sai do custo das vendas; o ranking e a média de vendas da reposição são líquidos de devoluções; item com defeito entra em perdas.
+- D8. Venda com devolução confirmada não é cancelada (devolva o resto ou cancele a devolução antes).
 
 **Catálogo**
 
@@ -241,6 +263,7 @@ kits, transferências entre lojas, notas fiscais.
 | estoque.autorizar_negativo |   ✔   |    ✔    |           |
 | vendas.registrar           |   ✔   |    ✔    |     ✔     |
 | vendas.cancelar            |   ✔   |    ✔    |           |
+| vendas.reembolsar          |   ✔   |    ✔    |           |
 | vendas.desconto_sem_limite |   ✔   |    ✔    | (até 10%) |
 | relatorios.consultar       |   ✔   |    ✔    |           |
 
@@ -260,7 +283,8 @@ A matriz vive em `packages/shared/src/permissoes.ts`. O limite de desconto do ve
 | 4. Vendas         | Venda multi-item, descontos, vários pagamentos, finalização atômica, cancelamento, histórico                                        | Nenhuma venda deixa estoque pela metade                           |
 | 5. Reposição      | Painel de estoque baixo/sem estoque, sugestão por fornecedor                                                                        | Alertas refletem cada movimentação                                |
 | 6. Relatórios     | Indicadores do escopo + lucro bruto, perdas, estoque parado por modelo                                                              | Números batem com o histórico                                     |
-| Depois            | Visual definitivo, trocas, etiquetas, compras, caixa, clientes, kits, transferências, fiscal                                        | —                                                                 |
+| 7. Trocas         | Devolução de itens de uma venda, vale-troca, devolução do dinheiro, cancelamento, reflexo no estoque e nos relatórios               | Estoque, vale e relatórios batem depois de troca e cancelamento   |
+| Depois            | Etiquetas, compras, caixa, clientes, kits, transferências, fiscal, visual definitivo; **colocar no ar por último**                  | —                                                                 |
 
 ---
 
@@ -413,6 +437,22 @@ A matriz vive em `packages/shared/src/permissoes.ts`. O limite de desconto do ve
 - 2026-12-14 — Sem biblioteca de gráficos: tabelas com barra proporcional ao valor e exportação
   em planilha (CSV, separador ";", valores com vírgula, que o Excel brasileiro abre direto).
 - 2026-12-14 — Fase 6 concluída (ver seção 10).
+- 2026-12-14 — Ordem das próximas etapas: trocas e devoluções, etiquetas, pedidos de compra,
+  caixa, clientes, kits, transferências, NFC-e, visual definitivo; colocar no ar é a última.
+- 2026-12-14 — Devolução sempre a partir da venda (sem venda não há devolução): o valor
+  devolvido é o que o cliente pagou (D2), sem discussão no balcão. Troca = devolução em
+  vale-troca + nova venda paga com o vale; a interface leva direto ao caixa com o vale lançado.
+- 2026-12-14 — Vale-troca sem tabela própria: o número e o valor são os da devolução, e o saldo é
+  calculado dos usos (D5). Sem troco em dinheiro, para o vale não virar devolução de dinheiro
+  sem a liberação do gerente.
+- 2026-12-14 — Devolução do dinheiro exige a permissão nova `vendas.reembolsar` (gerente/admin) ou
+  a liberação do gerente no caixa (ação REEMBOLSO, ligada à venda original).
+- 2026-12-14 — Item devolvido com defeito não volta ao estoque nem gera movimentação; conta como
+  perda pelo custo da venda (relatório de perdas, "Avaria / defeito").
+- 2026-12-14 — Relatórios: a devolução é lançada como item negativo na data da devolução (não
+  altera o passado). Ticket médio = (bruto − descontos) / vendas, sem as devoluções. O fechamento
+  do dia mostra as devoluções, o que foi em vale e o que saiu do caixa por forma.
+- 2026-12-14 — Fase 7 concluída (ver seção 10).
 
 ---
 
@@ -654,3 +694,49 @@ Limitações conhecidas:
 - O lucro é bruto: não desconta taxas de cartão, impostos nem despesas da loja.
 - Os números são calculados na hora; com anos de histórico, períodos longos podem ficar lentos
   (sem tabelas de resumo ainda).
+
+### Fase 7 — Trocas e devoluções ✅ (2026-12-14)
+
+Entregue (menu Vendas → Trocas e devoluções; a devolução começa pela venda):
+
+- **Devolver ou trocar** (no detalhe da venda): quantidade por item, situação (volta para o
+  estoque ou com defeito), valor calculado na tela, motivo, restituição em vale-troca ou em
+  dinheiro (forma de pagamento; vendedor precisa da liberação do gerente). No fim, o número do
+  vale e o atalho "Trocar agora", que abre o caixa com o vale lançado.
+- **Caixa**: "Pagar com vale-troca" (pelo número); o vale cobre até o total, o que sobrar fica
+  nele; a diferença é paga pelas formas normais.
+- **Trocas e devoluções**: lista com período, número (da devolução ou do vale), situação e "só
+  vales com saldo"; detalhe com itens, custo (gerente), restituição, saldo e usos do vale,
+  cancelamento.
+- **Venda**: coluna "Devolvido" por item, lista de devoluções, vales usados nos pagamentos; o
+  cancelamento some quando há devolução confirmada.
+- **Fechamento do dia** (Vendas): vales usados como pagamento, devoluções do período, quanto foi
+  em vale e quanto saiu por forma de pagamento.
+- **Relatórios**: faturamento e lucro líquidos de devoluções, coluna e planilha "Devoluções",
+  devoluções com defeito em perdas, linhas "Devoluções de clientes" e "Devoluções canceladas" em
+  entradas e saídas; ranking e reposição líquidos de devoluções. Extrato do item mostra
+  "Devolução de cliente N".
+
+Rotas novas (`/api/v1`): `GET devolucoes` · `GET devolucoes/vale?numero=` · `GET devolucoes/:id` ·
+`POST devolucoes` (permissão `vendas.registrar`; dinheiro exige `vendas.reembolsar` ou
+autorização) · `POST devolucoes/:id/cancelar` (`vendas.cancelar`). `POST vendas` aceita `vales`.
+
+Testes: regras puras (valor proporcional e arredondamento acumulado, limites, validação do
+pedido, vale acima do total), integração — troca completa com vale (estoque, custo da devolução,
+extrato, conferência, cancelamento da venda que devolve o saldo ao vale, cancelamento da
+devolução e seus bloqueios), vale sem troco e com saldo restante, vale de outra loja, dois caixas
+com o mesmo vale ao mesmo tempo, valores acumulados, recusas e idempotência (inclusive duplo
+clique simultâneo), duas devoluções da última unidade ao mesmo tempo, defeito + devolução em
+dinheiro com e sem liberação, fechamento e relatórios antes e depois, devolução contada na
+própria data — e um teste de ponta a ponta (devolução em vale, troca no caixa com diferença no
+Pix, saldo do vale, venda original, estoque das duas cores).
+
+Limitações conhecidas:
+
+- O vale-troca vale só na loja da devolução, não vence e não é ligado a um cliente (quem tem o
+  número usa).
+- A devolução em dinheiro sai por uma forma só (não divide entre Pix e dinheiro, por exemplo).
+- Não há devolução sem venda registrada, nem de uma venda feita em outra loja.
+- Não há comprovante impresso do vale nem da devolução (o número aparece na tela).
+- Cancelar a devolução não desfaz a devolução em dinheiro: o dinheiro precisa voltar fora do
+  sistema.

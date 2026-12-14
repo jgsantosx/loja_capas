@@ -104,9 +104,9 @@ test('relatórios: resumo, vendas, produtos, estoque parado e movimento batem co
   ]);
   const planilha = await readFile((await download.path())!, 'utf8');
   expect(planilha).toContain(
-    'Período;Vendas;Unidades;Valor bruto;Descontos;Faturamento;Custo;Lucro bruto',
+    'Período;Vendas;Unidades;Valor bruto;Descontos;Devoluções;Faturamento;Custo;Lucro bruto',
   );
-  expect(planilha).toContain('Total;1;3;149,70;0,00;149,70;45,00;104,70');
+  expect(planilha).toContain('Total;1;3;149,70;0,00;0,00;149,70;45,00;104,70');
 
   // Produtos: mais vendidos e mais perdas.
   await page.getByRole('tab', { name: 'Produtos' }).click();

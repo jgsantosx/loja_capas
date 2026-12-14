@@ -9,7 +9,9 @@ import {
   PRECO_MAXIMO,
   problemaNosPagamentos,
   QUANTIDADE_MAXIMA_VENDA,
+  somaVales,
   trocoDosPagamentos,
+  type ValeTrocaDto,
   type VendaDto,
 } from '@loja/shared';
 import {
@@ -34,8 +36,8 @@ import {
 import { notifications } from '@mantine/notifications';
 import { IconAlertTriangle, IconCash, IconTrash, IconX } from '@tabler/icons-react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
-import { Link } from 'react-router';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
 import { api, ErroApi } from '../../api/cliente';
 import { CONSULTAS_ESTOQUE, type ItemEscolhido } from '../../api/estoque';
 import {
@@ -43,6 +45,8 @@ import {
   carrinhoVazio,
   lerDesconto,
   type LinhaPagamento,
+  type LinhaVale,
+  valesAplicados,
   useCarrinho,
   useParametrosVenda,
 } from '../../api/vendas';
@@ -119,8 +123,10 @@ function Caixa({ usuarioId, lojaId }: { usuarioId: string; lojaId: string }) {
     ...p,
     tipo: formaPorId.get(p.formaPagamentoId)?.tipo ?? ('OUTROS' as const),
   }));
+  const vales = valesAplicados(c.vales ?? [], calculo.total);
+  const totalVales = somaVales(vales);
   const pago = pagamentos.reduce((a, p) => a + p.valor, 0);
-  const falta = calculo.total - pago;
+  const falta = calculo.total - totalVales - pago;
   const troco = trocoDosPagamentos(pagamentos);
   const limite = parametros.data?.descontoMaximoPct ?? null;
   const acimaDoLimite =
@@ -138,7 +144,35 @@ function Caixa({ usuarioId, lojaId }: { usuarioId: string; lojaId: string }) {
             : calculo.subtotal > PRECO_MAXIMO
               ? 'A venda passa do valor máximo.'
               : null;
-  const problema = problemaItens ?? problemaNosPagamentos(calculo.total, pagamentos);
+  const problema = problemaItens ?? problemaNosPagamentos(calculo.total - totalVales, pagamentos);
+
+  // Vindo de uma devolução ("Trocar agora"), o caixa abre com o vale lançado.
+  const [busca, setBusca] = useSearchParams();
+  const valeDaUrl = busca.get('vale');
+  const lendoVale = useRef(false);
+  useEffect(() => {
+    if (!valeDaUrl || lendoVale.current) return;
+    lendoVale.current = true;
+    api<ValeTrocaDto>('/devolucoes/vale', { consulta: { numero: valeDaUrl } })
+      .then((v) =>
+        setC((x) =>
+          (x.vales ?? []).some((l) => l.devolucaoId === v.devolucaoId) || v.saldo <= 0
+            ? x
+            : {
+                ...x,
+                vales: [
+                  ...(x.vales ?? []),
+                  { devolucaoId: v.devolucaoId, numero: v.numero, saldo: v.saldo },
+                ],
+              },
+        ),
+      )
+      .catch(avisarErro)
+      .finally(() => {
+        lendoVale.current = false;
+        setBusca({}, { replace: true });
+      });
+  }, [valeDaUrl, setC, setBusca]);
 
   const operacao = useOperacaoAutorizada<VendaDto>(
     async (o) => {
@@ -160,6 +194,9 @@ function Caixa({ usuarioId, lojaId }: { usuarioId: string; lojaId: string }) {
               parcelas: p.parcelas,
               valorRecebido: p.valorRecebido,
             })),
+            vales: vales
+              .filter((v) => v.valor > 0)
+              .map((v) => ({ devolucaoId: v.devolucaoId, valor: v.valor })),
             observacao: c.observacao,
             autorizarNegativo: o.autorizarNegativo,
             autorizacaoId: o.autorizacaoId,
@@ -365,8 +402,19 @@ function Caixa({ usuarioId, lojaId }: { usuarioId: string; lojaId: string }) {
                 formas={formas}
                 carregando={parametros.isPending}
                 linhas={c.pagamentos}
+                vales={vales}
                 falta={falta}
                 aoMudar={(p) => setC((x) => ({ ...x, pagamentos: p }))}
+                aoMudarVales={(v) =>
+                  setC((x) => ({
+                    ...x,
+                    vales: v.map(({ devolucaoId, numero, saldo }) => ({
+                      devolucaoId,
+                      numero,
+                      saldo,
+                    })),
+                  }))
+                }
               />
               {troco > 0 && (
                 <Group justify="space-between">
@@ -502,14 +550,18 @@ function Pagamentos({
   formas,
   carregando,
   linhas,
+  vales,
   falta,
   aoMudar,
+  aoMudarVales,
 }: {
   formas: FormaPagamentoDto[];
   carregando: boolean;
   linhas: LinhaPagamento[];
+  vales: (LinhaVale & { valor: number })[];
   falta: number;
   aoMudar: (linhas: LinhaPagamento[]) => void;
+  aoMudarVales: (vales: LinhaVale[]) => void;
 }) {
   const [valor, setValor] = useState('');
   const [parcelas, setParcelas] = useState('1');
@@ -555,6 +607,32 @@ function Pagamentos({
   if (carregando) return <Loader size="sm" />;
   return (
     <Stack gap="xs">
+      {vales.map((v) => (
+        <Group key={v.devolucaoId} justify="space-between" wrap="nowrap">
+          <div>
+            <Text size="sm">Vale-troca nº {v.numero}</Text>
+            {v.valor < v.saldo && (
+              <Text size="xs" c="dimmed">
+                Fica {formatarPreco(v.saldo - v.valor)} no vale
+              </Text>
+            )}
+          </div>
+          <Group gap={4} wrap="nowrap">
+            <Text size="sm" fw={500}>
+              {formatarPreco(v.valor)}
+            </Text>
+            <ActionIcon
+              variant="subtle"
+              color="red"
+              size="sm"
+              aria-label={`Remover vale ${v.numero}`}
+              onClick={() => aoMudarVales(vales.filter((x) => x.devolucaoId !== v.devolucaoId))}
+            >
+              <IconX size={14} />
+            </ActionIcon>
+          </Group>
+        </Group>
+      ))}
       {linhas.map((p) => (
         <Group key={p.id} justify="space-between" wrap="nowrap">
           <div>
@@ -622,6 +700,7 @@ function Pagamentos({
               </Button>
             ))}
           </SimpleGrid>
+          <UsarVale usados={vales} aoUsar={(v) => aoMudarVales([...vales, v])} />
         </>
       )}
       {falta < 0 && (
@@ -630,5 +709,53 @@ function Pagamentos({
         </Text>
       )}
     </Stack>
+  );
+}
+
+/** Vale-troca: digita o número, confere o saldo e usa até o que falta pagar (sem troco). */
+function UsarVale({ usados, aoUsar }: { usados: LinhaVale[]; aoUsar: (v: LinhaVale) => void }) {
+  const [aberto, setAberto] = useState(false);
+  const [numero, setNumero] = useState('');
+  const [buscando, setBuscando] = useState(false);
+  if (!aberto) {
+    return (
+      <Button variant="subtle" size="xs" onClick={() => setAberto(true)}>
+        Pagar com vale-troca
+      </Button>
+    );
+  }
+  const usar = async () => {
+    setBuscando(true);
+    try {
+      const v = await api<ValeTrocaDto>('/devolucoes/vale', { consulta: { numero } });
+      if (usados.some((u) => u.devolucaoId === v.devolucaoId)) {
+        throw new Error(`O vale ${v.numero} já está nesta venda.`);
+      }
+      if (v.saldo <= 0) throw new Error(`O vale ${v.numero} já foi todo usado.`);
+      aoUsar({ devolucaoId: v.devolucaoId, numero: v.numero, saldo: v.saldo });
+      setNumero('');
+      setAberto(false);
+    } catch (e) {
+      avisarErro(e);
+    } finally {
+      setBuscando(false);
+    }
+  };
+  return (
+    <Group gap="xs" align="flex-end" wrap="nowrap">
+      <TextInput
+        label="Nº do vale-troca"
+        value={numero}
+        onChange={(e) => setNumero(e.currentTarget.value.replace(/\D/g, ''))}
+        style={{ flex: 1 }}
+        data-autofocus
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && numero) void usar();
+        }}
+      />
+      <Button loading={buscando} disabled={!numero} onClick={() => void usar()}>
+        Usar
+      </Button>
+    </Group>
   );
 }

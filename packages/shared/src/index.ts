@@ -17,5 +17,6 @@ export * from './produtos.js';
 export * from './estoque.js';
 export * from './importacao.js';
 export * from './vendas.js';
+export * from './devolucoes.js';
 export * from './reposicao.js';
 export * from './relatorios.js';

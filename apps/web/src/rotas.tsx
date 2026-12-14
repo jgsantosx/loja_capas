@@ -19,6 +19,7 @@ import { ProdutoDetalhe } from './paginas/ProdutoDetalhe';
 import { ProdutoNovo } from './paginas/ProdutoNovo';
 import { Relatorios } from './paginas/relatorios/Relatorios';
 import { Produtos } from './paginas/Produtos';
+import { DevolucaoDetalhe, Devolucoes, DevolverVenda } from './paginas/vendas/Devolucoes';
 import { FormasPagamento } from './paginas/vendas/FormasPagamento';
 import { Vender } from './paginas/vendas/Vender';
 import { VendaDetalhe, Vendas } from './paginas/vendas/Vendas';
@@ -91,6 +92,9 @@ export function criarRotas() {
             { path: 'vendas', element: <Vendas /> },
             { path: 'vendas/nova', element: <Vender /> },
             { path: 'vendas/:id', element: <VendaDetalhe /> },
+            { path: 'vendas/:id/devolver', element: <DevolverVenda /> },
+            { path: 'devolucoes', element: <Devolucoes /> },
+            { path: 'devolucoes/:id', element: <DevolucaoDetalhe /> },
             { path: 'estoque/entradas', element: <Entradas /> },
             { path: 'estoque/entradas/nova', element: <EntradaNova /> },
             { path: 'estoque/entradas/:id', element: <EntradaDetalhe /> },

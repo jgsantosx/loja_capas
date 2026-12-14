@@ -1,4 +1,10 @@
-import type { AcaoAutorizacao, StatusVenda, TipoPagamento } from '@loja/shared';
+import type {
+  AcaoAutorizacao,
+  DestinoDevolucao,
+  StatusDocumento,
+  StatusVenda,
+  TipoPagamento,
+} from '@loja/shared';
 import { sql } from 'drizzle-orm';
 import {
   boolean,
@@ -188,5 +194,115 @@ export const autorizacoes = pgTable(
     index('autorizacoes_solicitante_idx').on(t.solicitanteId, t.criadoEm),
     check('autorizacoes_uso_ck', sql`(usada_em is null) = (venda_id is null)`),
     check('autorizacoes_acoes_ck', sql`cardinality(acoes) > 0`),
+  ],
+);
+
+/*
+ * Trocas e devoluções (Fase 7). Regras D1–D8 de docs/arquitetura.md. Itens e vales usados são
+ * gravados uma vez; a devolução só muda de CONFIRMADA para CANCELADA (gatilhos na migração 0011).
+ */
+
+/**
+ * Devolução de itens de uma venda. O valor volta ao cliente em vale-troca (`valor_vale`, que
+ * paga vendas seguintes) e/ou em dinheiro (`valor_reembolso`, pela forma escolhida).
+ */
+export const devolucoes = pgTable(
+  'devolucoes',
+  {
+    id: chavePrimaria(),
+    empresaId: uuid().notNull(),
+    lojaId: uuid().notNull(),
+    /** Sequencial por loja; é também o número do vale-troca. */
+    numero: integer().notNull(),
+    vendaId: uuid()
+      .notNull()
+      .references(() => vendas.id),
+    status: text().$type<StatusDocumento>().notNull().default('CONFIRMADA'),
+    motivo: text().notNull(),
+    valorTotal: integer().notNull(),
+    valorVale: integer().notNull(),
+    valorReembolso: integer().notNull(),
+    formaReembolsoId: uuid().references(() => formasPagamento.id),
+    /** Gerente que liberou o reembolso feito por um vendedor (regra D4). */
+    reembolsoAutorizadoPor: uuid().references(() => usuarios.id),
+    chaveIdempotencia: uuid().notNull(),
+    criadoPor: uuid()
+      .notNull()
+      .references(() => usuarios.id),
+    criadoEm: criadoEm(),
+    canceladoPor: uuid().references(() => usuarios.id),
+    canceladoEm: timestamp({ withTimezone: true }),
+    motivoCancelamento: text(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'devolucoes_loja_fk',
+      columns: [t.lojaId, t.empresaId],
+      foreignColumns: [lojas.id, lojas.empresaId],
+    }),
+    unique('devolucoes_loja_numero_uk').on(t.lojaId, t.numero),
+    unique('devolucoes_empresa_chave_uk').on(t.empresaId, t.chaveIdempotencia),
+    index('devolucoes_loja_criado_idx').on(t.lojaId, t.criadoEm),
+    index('devolucoes_venda_idx').on(t.vendaId),
+    check('devolucoes_status_ck', sql`status in ('CONFIRMADA', 'CANCELADA')`),
+    check(
+      'devolucoes_valores_ck',
+      sql`valor_vale >= 0 and valor_reembolso >= 0 and valor_total = valor_vale + valor_reembolso`,
+    ),
+    check('devolucoes_reembolso_ck', sql`(valor_reembolso > 0) = (forma_reembolso_id is not null)`),
+    check(
+      'devolucoes_cancelamento_ck',
+      sql`(status = 'CANCELADA') = (cancelado_por is not null and cancelado_em is not null and motivo_cancelamento is not null)`,
+    ),
+  ],
+);
+
+export const devolucoesItens = pgTable(
+  'devolucoes_itens',
+  {
+    id: chavePrimaria(),
+    devolucaoId: uuid()
+      .notNull()
+      .references(() => devolucoes.id),
+    vendaItemId: uuid()
+      .notNull()
+      .references(() => vendasItens.id),
+    variacaoId: uuid()
+      .notNull()
+      .references(() => variacoes.id),
+    quantidade: integer().notNull(),
+    /** Parte do que o cliente pagou pelo item (regra D2). */
+    valor: integer().notNull(),
+    /** Custo com que o item saiu na venda: é com ele que volta (regra D3). */
+    custoUnitario: numeric({ precision: 14, scale: 4 }).notNull(),
+    destino: text().$type<DestinoDevolucao>().notNull(),
+  },
+  (t) => [
+    unique('devolucoes_itens_item_uk').on(t.devolucaoId, t.vendaItemId),
+    index('devolucoes_itens_venda_item_idx').on(t.vendaItemId),
+    index('devolucoes_itens_variacao_idx').on(t.variacaoId),
+    check('devolucoes_itens_quantidade_ck', sql`quantidade > 0`),
+    check('devolucoes_itens_valores_ck', sql`valor >= 0 and custo_unitario >= 0`),
+    check('devolucoes_itens_destino_ck', sql`destino in ('ESTOQUE', 'DEFEITO')`),
+  ],
+);
+
+/** Vale-troca usado para pagar uma venda (regra D5). */
+export const vendasVales = pgTable(
+  'vendas_vales',
+  {
+    id: chavePrimaria(),
+    vendaId: uuid()
+      .notNull()
+      .references(() => vendas.id),
+    devolucaoId: uuid()
+      .notNull()
+      .references(() => devolucoes.id),
+    valor: integer().notNull(),
+  },
+  (t) => [
+    unique('vendas_vales_uk').on(t.vendaId, t.devolucaoId),
+    index('vendas_vales_devolucao_idx').on(t.devolucaoId),
+    check('vendas_vales_valor_ck', sql`valor > 0`),
   ],
 );

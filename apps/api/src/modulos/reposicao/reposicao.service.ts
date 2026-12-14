@@ -277,7 +277,14 @@ export class ReposicaoService {
       executor
         .select({
           variacaoId: vendasItens.variacaoId,
-          vendidos: sql<number>`sum(${vendasItens.quantidade})::int`.as('vendidos'),
+          // Vendidos na janela menos o que os clientes devolveram nela (Fase 7).
+          vendidos: sql<number>`greatest(sum(${vendasItens.quantidade}) - coalesce((
+            select sum(di.quantidade) from devolucoes_itens di
+              join devolucoes d on d.id = di.devolucao_id
+             where di.variacao_id = ${vendasItens.variacaoId} and d.loja_id = ${lojaId}
+               and d.status = 'CONFIRMADA'
+               and d.criado_em >= now() - make_interval(days => ${parametros.janelaDias}::int)
+          ), 0), 0)::int`.as('vendidos'),
         })
         .from(vendasItens)
         .innerJoin(vendas, eq(vendas.id, vendasItens.vendaId))

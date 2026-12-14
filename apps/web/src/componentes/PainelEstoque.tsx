@@ -37,6 +37,7 @@ const ROTULOS_TIPO: Record<TipoMovimentacao, [string, string]> = {
   AJUSTE: ['blue', 'ajuste'],
   ESTORNO: ['gray', 'cancelamento'],
   VENDA: ['grape', 'venda'],
+  DEVOLUCAO: ['lime', 'devolução'],
 };
 
 const ROTAS_ORIGEM: Partial<Record<OrigemMovimentacao, string>> = {
@@ -44,6 +45,7 @@ const ROTAS_ORIGEM: Partial<Record<OrigemMovimentacao, string>> = {
   SAIDA: '/estoque/saidas',
   INVENTARIO: '/estoque/inventarios',
   VENDA: '/vendas',
+  DEVOLUCAO: '/devolucoes',
 };
 
 /** Estoque de um SKU: saldo em cada loja, ajustes da loja ativa e extrato de movimentações. */

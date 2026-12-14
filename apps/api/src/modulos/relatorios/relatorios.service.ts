@@ -40,6 +40,7 @@ import { condicoesCatalogo } from '../produtos/consultas.js';
  * - Resultados (vendas, lucro, perdas, compras) contam só documentos que continuam valendo.
  * - O movimento do estoque soma as movimentações na data em que aconteceram (cancelamentos
  *   inclusive), então saldo inicial + movimento = saldo final.
+ * - Devoluções (Fase 7) entram nos resultados como itens negativos na data em que foram feitas.
  * O custo de cada linha é arredondado para o centavo antes de somar (`round(q × custo)`), para
  * que qualquer agrupamento (dia, categoria, SKU) some exatamente o mesmo total.
  */
@@ -55,14 +56,19 @@ interface Intervalo {
   fuso: string;
 }
 
-/** Totais de vendas sobre os itens `i` (ver `itensVendidos`). */
+/** Totais de vendas sobre os itens `i` (ver `itensVendidos`), já menos as devoluções. */
 const TOTAIS_VENDAS = sql.raw(`count(distinct i.venda_id)::int as vendas,
   coalesce(sum(i.quantidade), 0)::bigint as unidades,
-  coalesce(sum(i.quantidade::bigint * i.preco_unitario), 0)::bigint as bruto,
-  coalesce(sum(i.desconto_item + i.desconto_rateado), 0)::bigint as descontos,
+  coalesce(sum(i.quantidade::bigint * i.preco_unitario) filter (where not i.devolucao), 0)::bigint
+    as bruto,
+  coalesce(sum(i.desconto_item + i.desconto_rateado) filter (where not i.devolucao), 0)::bigint
+    as descontos,
+  coalesce(-sum(i.total) filter (where i.devolucao), 0)::bigint as devolucoes,
+  coalesce(-sum(i.quantidade) filter (where i.devolucao), 0)::bigint as unidades_devolvidas,
   coalesce(sum(i.total), 0)::bigint as faturamento,
-  coalesce(sum(round(i.quantidade * i.custo_unitario)), 0)::bigint as custo,
-  coalesce(sum(i.quantidade) filter (where i.custo_unitario = 0), 0)::bigint as unidades_sem_custo`);
+  coalesce(sum(i.custo), 0)::bigint as custo,
+  coalesce(sum(i.quantidade) filter (where not i.devolucao and i.custo_unitario = 0), 0)::bigint
+    as unidades_sem_custo`);
 
 function paraTotais(l: Linha): TotaisVendasDto {
   const faturamento = num(l.faturamento);
@@ -72,6 +78,8 @@ function paraTotais(l: Linha): TotaisVendasDto {
     unidades: num(l.unidades),
     bruto: num(l.bruto),
     descontos: num(l.descontos),
+    devolucoes: num(l.devolucoes),
+    unidadesDevolvidas: num(l.unidades_devolvidas),
     faturamento,
     custo,
     lucroBruto: faturamento - custo,
@@ -85,6 +93,8 @@ function somarTotais(lista: TotaisVendasDto[]): TotaisVendasDto {
     unidades: 0,
     bruto: 0,
     descontos: 0,
+    devolucoes: 0,
+    unidadesDevolvidas: 0,
     faturamento: 0,
     custo: 0,
     lucroBruto: 0,
@@ -96,6 +106,8 @@ function somarTotais(lista: TotaisVendasDto[]): TotaisVendasDto {
       unidades: a.unidades + t.unidades,
       bruto: a.bruto + t.bruto,
       descontos: a.descontos + t.descontos,
+      devolucoes: a.devolucoes + t.devolucoes,
+      unidadesDevolvidas: a.unidadesDevolvidas + t.unidadesDevolvidas,
       faturamento: a.faturamento + t.faturamento,
       custo: a.custo + t.custo,
       lucroBruto: a.lucroBruto + t.lucroBruto,
@@ -189,36 +201,51 @@ export class RelatoriosService {
     };
   }
 
-  /** Avaria e perda (saídas que continuam valendo) e diferenças dos inventários manuais. */
+  /**
+   * Avaria e perda (saídas que continuam valendo), itens devolvidos com defeito e diferenças
+   * dos inventários manuais.
+   */
   private async perdas(lojaId: string, periodo: Intervalo, skus: SQL | null): Promise<PerdasDto> {
     const linhas = await this.linhas(sql`
-      select case when m.origem_tipo = 'SAIDA' then s.motivo
-                  when m.quantidade < 0 then 'FALTA' else 'SOBRA' end as tipo,
-             sum(abs(m.quantidade))::bigint as unidades,
-             sum(round(abs(m.quantidade) * m.custo_unitario))::bigint as custo
-        from movimentacoes m
-        left join saidas s on m.origem_tipo = 'SAIDA' and s.id = m.origem_id
-        left join inventarios inv on m.origem_tipo = 'INVENTARIO' and inv.id = m.origem_id
-       where m.loja_id = ${lojaId}
-         and m.ocorrido_em >= ${periodo.inicio} and m.ocorrido_em < ${periodo.fim}
-         and ((m.tipo = 'SAIDA' and s.status = 'CONFIRMADA' and s.motivo in ('AVARIA', 'PERDA'))
-              or (m.tipo = 'AJUSTE' and inv.origem = 'MANUAL'))
-         ${this.naLista(sql.raw('m.variacao_id'), skus)}
-       group by 1`);
+      select x.tipo, sum(x.unidades)::bigint as unidades, sum(x.custo)::bigint as custo
+        from (
+          select case when m.origem_tipo = 'SAIDA' then s.motivo
+                      when m.quantidade < 0 then 'FALTA' else 'SOBRA' end as tipo,
+                 abs(m.quantidade) as unidades,
+                 round(abs(m.quantidade) * m.custo_unitario) as custo
+            from movimentacoes m
+            left join saidas s on m.origem_tipo = 'SAIDA' and s.id = m.origem_id
+            left join inventarios inv on m.origem_tipo = 'INVENTARIO' and inv.id = m.origem_id
+           where m.loja_id = ${lojaId}
+             and m.ocorrido_em >= ${periodo.inicio} and m.ocorrido_em < ${periodo.fim}
+             and ((m.tipo = 'SAIDA' and s.status = 'CONFIRMADA' and s.motivo in ('AVARIA', 'PERDA'))
+                  or (m.tipo = 'AJUSTE' and inv.origem = 'MANUAL'))
+             ${this.naLista(sql.raw('m.variacao_id'), skus)}
+          union all
+          select 'DEFEITO', di.quantidade, round(di.quantidade * di.custo_unitario)
+            from devolucoes_itens di join devolucoes d on d.id = di.devolucao_id
+           where d.loja_id = ${lojaId} and d.status = 'CONFIRMADA' and di.destino = 'DEFEITO'
+             and d.criado_em >= ${periodo.inicio} and d.criado_em < ${periodo.fim}
+             ${this.naLista(sql.raw('di.variacao_id'), skus)}
+        ) x
+       group by x.tipo`);
     const de = (tipo: string): QuantidadeCustoDto => {
       const l = linhas.find((x) => x.tipo === tipo);
       return { unidades: num(l?.unidades), custo: num(l?.custo) };
     };
     const avaria = de('AVARIA');
     const perda = de('PERDA');
+    const devolucoesDefeito = de('DEFEITO');
     const faltasInventario = de('FALTA');
+    const partes = [avaria, perda, devolucoesDefeito, faltasInventario];
     return {
       avaria,
       perda,
+      devolucoesDefeito,
       faltasInventario,
       total: {
-        unidades: avaria.unidades + perda.unidades + faltasInventario.unidades,
-        custo: avaria.custo + perda.custo + faltasInventario.custo,
+        unidades: partes.reduce((a, p) => a + p.unidades, 0),
+        custo: partes.reduce((a, p) => a + p.custo, 0),
       },
       sobrasInventario: de('SOBRA'),
     };
@@ -291,7 +318,7 @@ export class RelatoriosService {
     const consulta = sql`
       with fatos as (
         select i.variacao_id, i.quantidade as vendidos, i.total as faturamento,
-               round(i.quantidade * i.custo_unitario) as custo, 0 as saidas, 0 as perdas
+               i.custo, 0 as saidas, i.perda as perdas
           from (${this.itensVendidos(lojaId, periodo, skus)}) i
         union all
         select m.variacao_id, 0, 0, 0, -m.quantidade,
@@ -601,20 +628,35 @@ export class RelatoriosService {
     return skus ? sql`and ${coluna} in ${skus}` : sql``;
   }
 
-  /** Itens de vendas da loja no período (finalizadas, ou canceladas para o resumo). */
+  /**
+   * Itens de vendas da loja no período (finalizadas, ou canceladas para o resumo). Com as
+   * finalizadas vêm as devoluções do período como itens negativos (`devolucao`), sem venda,
+   * na data em que foram feitas (regra D7); `perda` são as unidades devolvidas com defeito.
+   */
   private itensVendidos(
     lojaId: string,
     periodo: Intervalo,
     skus: SQL | null,
     status: 'FINALIZADA' | 'CANCELADA' = 'FINALIZADA',
   ): SQL {
-    return sql`
+    const vendidos = sql`
       select vi.venda_id, vi.variacao_id, vi.quantidade, vi.preco_unitario, vi.desconto_item,
-             vi.desconto_rateado, vi.total, vi.custo_unitario, v.criado_em
+             vi.desconto_rateado, vi.total, round(vi.quantidade * vi.custo_unitario) as custo,
+             vi.custo_unitario, v.criado_em, false as devolucao, 0 as perda
         from vendas_itens vi join vendas v on v.id = vi.venda_id
        where v.loja_id = ${lojaId} and v.status = ${status}
          and v.criado_em >= ${periodo.inicio} and v.criado_em < ${periodo.fim}
          ${this.naLista(sql.raw('vi.variacao_id'), skus)}`;
+    if (status === 'CANCELADA') return vendidos;
+    return sql`${vendidos}
+      union all
+      select null::uuid, di.variacao_id, -di.quantidade, 0, 0, 0, -di.valor,
+             -round(di.quantidade * di.custo_unitario), di.custo_unitario, d.criado_em, true,
+             case when di.destino = 'DEFEITO' then di.quantidade else 0 end
+        from devolucoes_itens di join devolucoes d on d.id = di.devolucao_id
+       where d.loja_id = ${lojaId} and d.status = 'CONFIRMADA'
+         and d.criado_em >= ${periodo.inicio} and d.criado_em < ${periodo.fim}
+         ${this.naLista(sql.raw('di.variacao_id'), skus)}`;
   }
 }
 
