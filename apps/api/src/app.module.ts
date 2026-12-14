@@ -14,6 +14,7 @@ import { EstoqueModule } from './modulos/estoque/estoque.module.js';
 import { VendasModule } from './modulos/vendas/vendas.module.js';
 import { ReposicaoModule } from './modulos/reposicao/reposicao.module.js';
 import { RelatoriosModule } from './modulos/relatorios/relatorios.module.js';
+import { EtiquetasModule } from './modulos/etiquetas/etiquetas.module.js';
 import { ProdutosModule } from './modulos/produtos/produtos.module.js';
 import { SaudeController } from './modulos/saude/saude.controller.js';
 import { UsuariosModule } from './modulos/usuarios/usuarios.module.js';
@@ -54,6 +55,7 @@ export class AppModule {
         VendasModule,
         ReposicaoModule,
         RelatoriosModule,
+        EtiquetasModule,
       ],
       controllers: [SaudeController],
       providers: [{ provide: APP_FILTER, useClass: FiltroErros }],

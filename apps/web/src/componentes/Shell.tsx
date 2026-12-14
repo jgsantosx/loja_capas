@@ -105,6 +105,12 @@ const ESTOQUE: Item[] = [
     permissao: 'estoque.consultar',
   },
   {
+    para: '/etiquetas',
+    rotulo: 'Etiquetas',
+    icone: IconTag,
+    permissao: 'etiquetas.imprimir',
+  },
+  {
     para: '/estoque/inventarios',
     rotulo: 'Inventários',
     icone: IconClipboardList,

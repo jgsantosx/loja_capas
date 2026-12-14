@@ -23,13 +23,14 @@ import {
   TextInput,
   Title,
 } from '@mantine/core';
-import { IconPlus } from '@tabler/icons-react';
+import { IconPlus, IconTag } from '@tabler/icons-react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useFornecedoresOpcoes } from '../../api/cadastros';
 import { api, mensagemDeErro } from '../../api/cliente';
 import { CONSULTAS_ESTOQUE, dataHora, dataSimples } from '../../api/estoque';
+import { useMandarParaEtiquetas } from '../../api/etiquetas';
 import { avisarErro, avisarSucesso } from '../../componentes/avisos';
 import { ModalCancelar, SeloStatus, useAutorizacaoNegativo } from '../../componentes/documentos';
 import { ExigeLoja } from '../../componentes/ExigeLoja';
@@ -271,6 +272,8 @@ export function EntradaDetalhe() {
   const { id } = useParams<{ id: string }>();
   const cliente = useQueryClient();
   const pode = usePode('estoque.movimentar');
+  const podeEtiquetas = usePode('etiquetas.imprimir');
+  const mandarParaEtiquetas = useMandarParaEtiquetas();
   const [cancelando, setCancelando] = useState(false);
   const motivo = useRef('');
   const consulta = useQuery({
@@ -305,11 +308,26 @@ export function EntradaDetalhe() {
           <Title order={2}>Entrada {e.numero}</Title>
           <SeloStatus status={e.status} />
         </Group>
-        {pode && e.status === 'CONFIRMADA' && (
-          <Button variant="default" color="red" onClick={() => setCancelando(true)}>
-            Cancelar entrada
-          </Button>
-        )}
+        <Group gap="sm">
+          {podeEtiquetas && e.status === 'CONFIRMADA' && (
+            <Button
+              variant="light"
+              leftSection={<IconTag size={16} />}
+              onClick={() =>
+                mandarParaEtiquetas(
+                  e.itens.map((i) => ({ variacaoId: i.variacao.id, quantidade: i.quantidade })),
+                )
+              }
+            >
+              Imprimir etiquetas
+            </Button>
+          )}
+          {pode && e.status === 'CONFIRMADA' && (
+            <Button variant="default" color="red" onClick={() => setCancelando(true)}>
+              Cancelar entrada
+            </Button>
+          )}
+        </Group>
       </Group>
       {e.cancelamento && (
         <Alert color="gray" title="Entrada cancelada">

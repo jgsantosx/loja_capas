@@ -34,6 +34,8 @@ export const MATRIZ_PERMISSOES = {
   /** Devolver dinheiro ao cliente numa devolução (sem ela, só vale-troca). */
   'vendas.reembolsar': GESTAO,
   'relatorios.consultar': GESTAO,
+  /** Imprimir etiquetas (os modelos de etiqueta são de `cadastros.gerenciar`). */
+  'etiquetas.imprimir': TODOS,
 } as const satisfies Record<string, readonly Papel[]>;
 
 export type Permissao = keyof typeof MATRIZ_PERMISSOES;

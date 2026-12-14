@@ -20,3 +20,4 @@ export * from './vendas.js';
 export * from './devolucoes.js';
 export * from './reposicao.js';
 export * from './relatorios.js';
+export * from './etiquetas.js';

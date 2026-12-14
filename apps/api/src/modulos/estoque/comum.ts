@@ -45,7 +45,7 @@ export async function proximoNumero(
 }
 
 /** "iPhone 13, iPhone 14, iPhone 15 +2" */
-function resumoAparelhos(nomes: string[]): string | null {
+export function resumoAparelhos(nomes: string[]): string | null {
   if (nomes.length === 0) return null;
   const extras = nomes.length - 3;
   return extras > 0 ? `${nomes.slice(0, 3).join(', ')} +${extras}` : nomes.join(', ');

@@ -6,3 +6,4 @@ export * from './fornecedores.js';
 export * from './produtos.js';
 export * from './estoque.js';
 export * from './vendas.js';
+export * from './etiquetas.js';

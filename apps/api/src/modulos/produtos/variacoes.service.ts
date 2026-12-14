@@ -647,11 +647,8 @@ export class VariacoesService {
     }
   }
 
-  private async proximosCodigosInternos(tx: Executor, quantidade: number): Promise<string[]> {
-    const r = await tx.execute<{ n: string }>(
-      sql`select nextval('codigo_interno_seq')::text as n from generate_series(1, ${quantidade})`,
-    );
-    return r.rows.map((l) => codigoInterno(BigInt(l.n)));
+  private proximosCodigosInternos(tx: Executor, quantidade: number): Promise<string[]> {
+    return proximosCodigosInternos(tx, quantidade);
   }
 
   private async estadoAtual(tx: Executor, id: string): Promise<EstadoVariacao> {
@@ -704,4 +701,12 @@ export class VariacoesService {
         .sort(),
     };
   }
+}
+
+/** Próximos códigos internos (EAN-13 "20…") da sequência; também usados pelas etiquetas. */
+export async function proximosCodigosInternos(tx: Executor, quantidade: number): Promise<string[]> {
+  const r = await tx.execute<{ n: string }>(
+    sql`select nextval('codigo_interno_seq')::text as n from generate_series(1, ${quantidade})`,
+  );
+  return r.rows.map((l) => codigoInterno(BigInt(l.n)));
 }

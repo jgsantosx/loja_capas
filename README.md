@@ -4,15 +4,17 @@ Gestão de estoque para lojas de capinhas, películas e acessórios de celular.
 Arquitetura, modelo de dados, regras de negócio e fases: [docs/arquitetura.md](docs/arquitetura.md).
 
 **Status:** Fases 0 (Fundação), 1 (Cadastros base), 2 (Produtos e interface), 3 (Estoque),
-4 (Vendas), 5 (Reposição), 6 (Relatórios) e 7 (Trocas e devoluções) concluídas: login, perfis, empresa/lojas, usuários, auditoria,
-catálogo de aparelhos, cadastros, fornecedores, produtos com variações (SKU) e gerador de grade,
-códigos de barras, consulta do catálogo com saldo da loja, entradas, saídas, inventário, extrato,
-conferência, importação de planilha (Excel/CSV) para a carga inicial, caixa com descontos e
-vários pagamentos, cancelamento de venda, autorização do gerente, histórico com fechamento do
-dia, painel de reposição com sugestão de compra e lista por fornecedor, mínimo/máximo em massa,
-e relatórios (resumo, vendas por período, ranking de produtos, estoque parado por aparelho,
-entradas e saídas) com filtros e planilha, e trocas e devoluções com vale-troca, devolução em
-dinheiro e reflexo no estoque, no fechamento e nos relatórios.
+4 (Vendas), 5 (Reposição), 6 (Relatórios), 7 (Trocas e devoluções) e 8 (Etiquetas) concluídas:
+login, perfis, empresa/lojas, usuários, auditoria, catálogo de aparelhos, cadastros, fornecedores,
+produtos com variações (SKU) e gerador de grade, códigos de barras, consulta do catálogo com saldo
+da loja, entradas, saídas, inventário, extrato, conferência, importação de planilha (Excel/CSV)
+para a carga inicial, caixa com descontos e vários pagamentos, cancelamento de venda, autorização
+do gerente, histórico com fechamento do dia, painel de reposição com sugestão de compra e lista
+por fornecedor, mínimo/máximo em massa, relatórios (resumo, vendas por período, ranking de
+produtos, estoque parado por aparelho, entradas e saídas) com filtros e planilha, trocas e
+devoluções com vale-troca, devolução em dinheiro e reflexo no estoque, no fechamento e nos
+relatórios, e etiquetas com preço e código de barras (rolo de impressora térmica ou folha A4),
+lista vinda da entrada ou do produto e pendentes por mudança de preço.
 
 ## Requisitos
 

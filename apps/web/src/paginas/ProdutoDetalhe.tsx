@@ -14,14 +14,15 @@ import {
   Title,
 } from '@mantine/core';
 import { useForm } from '@mantine/form';
-import { IconEdit, IconPlus } from '@tabler/icons-react';
+import { IconEdit, IconPlus, IconTag } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { api, mensagemDeErro } from '../api/cliente';
+import { useMandarParaEtiquetas } from '../api/etiquetas';
 import { avisarErro, useMutacao } from '../componentes/avisos';
 import { PainelEstoque } from '../componentes/PainelEstoque';
-import { usePode } from '../sessao/sessao';
+import { usePode, useSessaoAtiva } from '../sessao/sessao';
 import { textoCompatibilidades } from './Catalogo';
 import {
   CamposProduto,
@@ -42,6 +43,9 @@ import {
 export function ProdutoDetalhe() {
   const { id } = useParams<{ id: string }>();
   const pode = usePode('cadastros.gerenciar');
+  const podeEtiquetas = usePode('etiquetas.imprimir');
+  const temLoja = useSessaoAtiva().lojaAtiva !== null;
+  const mandarParaEtiquetas = useMandarParaEtiquetas();
   const [editando, setEditando] = useState(false);
   const [adicionando, setAdicionando] = useState(false);
   const [variacao, setVariacao] = useState<VariacaoDto | null>(null);
@@ -76,20 +80,37 @@ export function ProdutoDetalhe() {
               .join(' · ')}
           </Text>
         </div>
-        {pode && (
-          <Group>
+        <Group>
+          {podeEtiquetas && temLoja && p.ativo && (
             <Button
-              variant="default"
-              loading={alternarAtivo.isPending}
-              onClick={() => alternarAtivo.mutate(!p.ativo)}
+              variant="light"
+              leftSection={<IconTag size={16} />}
+              onClick={() =>
+                mandarParaEtiquetas(
+                  p.variacoes
+                    .filter((v) => v.ativo)
+                    .map((v) => ({ variacaoId: v.id, quantidade: 1 })),
+                )
+              }
             >
-              {p.ativo ? 'Inativar' : 'Reativar'}
+              Etiquetas
             </Button>
-            <Button leftSection={<IconEdit size={16} />} onClick={() => setEditando(true)}>
-              Editar
-            </Button>
-          </Group>
-        )}
+          )}
+          {pode && (
+            <>
+              <Button
+                variant="default"
+                loading={alternarAtivo.isPending}
+                onClick={() => alternarAtivo.mutate(!p.ativo)}
+              >
+                {p.ativo ? 'Inativar' : 'Reativar'}
+              </Button>
+              <Button leftSection={<IconEdit size={16} />} onClick={() => setEditando(true)}>
+                Editar
+              </Button>
+            </>
+          )}
+        </Group>
       </Group>
 
       <Paper withBorder p="md">

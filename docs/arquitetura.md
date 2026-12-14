@@ -174,6 +174,16 @@ devolucoes_itens    devolucao_id, venda_item_id(uma vez por devolução), variac
                     custo_unitario(o da venda), destino(ESTOQUE|DEFEITO) (somente INSERT)
 vendas_vales        venda_id, devolucao_id, valor (vale-troca usado como pagamento; somente INSERT)
                     saldo do vale = valor_vale − usos em vendas FINALIZADAS (calculado na consulta)
+
+── Etiquetas ─────────────────────────────────────────────── Fase 8 ✅
+modelos_etiqueta    id, empresa_id, nome(único/empresa, sem maiúsculas/acentos), formato(ROLO|FOLHA),
+                    largura_mm, altura_mm, colunas(1–8), linhas(só FOLHA), espaco_horizontal_mm,
+                    espaco_vertical_mm, margem_superior_mm, margem_esquerda_mm, dpi(203|300|600),
+                    conteudo(jsonb: nome, detalhe, preco, codigoBarras, sku), padrao(um por empresa,
+                    sempre ativo), ativo
+impressoes_etiquetas id, empresa_id, loja_id, modelo_id, total_etiquetas, criado_por/em (somente INSERT)
+impressoes_etiquetas_itens impressao_id, variacao_id(uma vez por impressão), quantidade, preco e
+                    codigo_barras impressos (somente INSERT)
 ```
 
 Futuras (sem fase definida): pedidos de compra, clientes, sessões de caixa, kits, transferências
@@ -219,6 +229,15 @@ entre lojas, notas fiscais.
 - D6. Cancelar a devolução (gerente/admin, com motivo): os itens que voltaram ao estoque saem de novo (estorno; saldo negativo segue a regra E4). Não é possível se o vale já pagou uma venda finalizada.
 - D7. Nos relatórios, a devolução conta na data em que aconteceu: faturamento = bruto − descontos − devoluções, e o custo do que voltou sai do custo das vendas; o ranking e a média de vendas da reposição são líquidos de devoluções; item com defeito entra em perdas.
 - D8. Venda com devolução confirmada não é cancelada (devolva o resto ou cancele a devolução antes).
+
+**Etiquetas** (Fase 8)
+
+- ET1. O código de barras da etiqueta é o código INTERNO (EAN-13 começado em 2) da variação. Sem interno, um código do FABRICANTE que seja EAN-13 válido e de nenhuma outra variação. Sem nenhum dos dois, a etiqueta sai sem barras e a tela oferece "Gerar códigos internos" (`cadastros.gerenciar`; só para quem não tem código nenhum).
+- ET2. O preço é o de venda em vigor (o da variação, ou o do produto), lido na hora de imprimir.
+- ET3. Toda impressão é registrada (somente INSERT) com loja, usuário, modelo e, por item, quantidade, preço e código impressos. Pendentes da loja (itens ativos com saldo > 0): "preço mudou" = a última etiqueta impressa nesta loja tem outro preço; "nunca tiveram etiqueta" = nenhuma impressão nesta loja.
+- ET4. Modelo de ROLO: cada linha de etiquetas é uma página (largura = colunas + espaços + 2 × borda, até 120 mm; altura = a da etiqueta). Modelo de FOLHA: grade numa A4 (210 × 297 mm) que precisa caber no papel; "começar na etiqueta nº" aproveita folha já usada.
+- ET5. EAN-13: o módulo (barra mais fina) é um número inteiro de pontos da impressora (203, 300 ou 600 dpi), entre 0,2 e 0,4 mm, com as zonas claras (11 e 7 módulos) dentro da etiqueta; as barras começam num ponto inteiro da página. Etiqueta estreita demais para isso sai sem barras.
+- ET6. A impressão é do navegador, em tamanho real: página do tamanho do modelo (`@page`), sem margens e escala 100%. Item ou modelo desativado não é impresso; até 999 etiquetas por item, 500 itens e 3.000 etiquetas por impressão.
 
 **Catálogo**
 
@@ -266,7 +285,9 @@ entre lojas, notas fiscais.
 | vendas.reembolsar          |   ✔   |    ✔    |           |
 | vendas.desconto_sem_limite |   ✔   |    ✔    | (até 10%) |
 | relatorios.consultar       |   ✔   |    ✔    |           |
+| etiquetas.imprimir         |   ✔   |    ✔    |     ✔     |
 
+Modelos de etiqueta e geração de códigos internos usam `cadastros.gerenciar`.
 A matriz vive em `packages/shared/src/permissoes.ts`. O limite de desconto do vendedor está em
 `empresas.configuracoes.descontoMaximoVendedorPct`.
 
@@ -284,7 +305,8 @@ A matriz vive em `packages/shared/src/permissoes.ts`. O limite de desconto do ve
 | 5. Reposição      | Painel de estoque baixo/sem estoque, sugestão por fornecedor                                                                        | Alertas refletem cada movimentação                                |
 | 6. Relatórios     | Indicadores do escopo + lucro bruto, perdas, estoque parado por modelo                                                              | Números batem com o histórico                                     |
 | 7. Trocas         | Devolução de itens de uma venda, vale-troca, devolução do dinheiro, cancelamento, reflexo no estoque e nos relatórios               | Estoque, vale e relatórios batem depois de troca e cancelamento   |
-| Depois            | Etiquetas, compras, caixa, clientes, kits, transferências, fiscal, visual definitivo; **colocar no ar por último**                  | —                                                                 |
+| 8. Etiquetas      | Modelos de rolo e de folha A4, impressão pelo navegador com EAN-13, lista vinda da entrada e do produto, pendentes por preço        | Códigos impressos são lidos; pendentes refletem mudança de preço  |
+| Depois            | Compras, caixa, clientes, kits, transferências, fiscal, visual definitivo; **colocar no ar por último**                             | —                                                                 |
 
 ---
 
@@ -453,6 +475,22 @@ A matriz vive em `packages/shared/src/permissoes.ts`. O limite de desconto do ve
   altera o passado). Ticket médio = (bruto − descontos) / vendas, sem as devoluções. O fechamento
   do dia mostra as devoluções, o que foi em vale e o que saiu do caixa por forma.
 - 2026-12-14 — Fase 7 concluída (ver seção 10).
+- 2026-12-14 — Etiquetas impressas pelo navegador (janela de impressão do sistema), sem programa
+  instalado na loja nem linguagem própria de impressora (ZPL/EPL/TSPL): funciona com térmica de
+  rolo e com folha A4 adesiva em impressora comum. O preço é cobrado: o usuário precisa escolher
+  margens "Nenhuma", escala 100% e, na térmica, o tamanho do papel no driver.
+- 2026-12-14 — Código de barras desenhado pelo próprio sistema (EAN-13 em SVG, sem biblioteca),
+  com o módulo ajustado aos pontos da impressora (ET5). O Chrome arredonda o início do desenho
+  para um pixel de tela (1/96 pol); o desenho compensa a fração para as bordas caírem nos pontos.
+  Conferido lendo com um leitor (zbar) os PDFs gerados pelo Chrome, rasterizados a 203, 300 e
+  600 dpi, com e sem meio-tom, nos modelos prontos.
+- 2026-12-14 — Modelos prontos (rolo 40 × 25, 50 × 30, 2 colunas 40 × 25, 3 colunas 33 × 22;
+  folha A4 com 65, 33 e 21 etiquetas): o usuário parte de um e ajusta medidas e margens com a
+  página de teste (contornos numerados, sem registro). Ainda falta saber qual impressora e qual
+  papel a loja usa para afinar os prontos.
+- 2026-12-14 — "Etiqueta desatualizada" é por loja (cada loja tem a sua gôndola) e calculada do
+  histórico de impressões (ET3), sem marcar nada no produto; a lista de impressão fica no
+  navegador, por usuário e loja, como o carrinho do caixa.
 
 ---
 
@@ -740,3 +778,45 @@ Limitações conhecidas:
 - Não há comprovante impresso do vale nem da devolução (o número aparece na tela).
 - Cancelar a devolução não desfaz a devolução em dinheiro: o dinheiro precisa voltar fora do
   sistema.
+
+### Fase 8 — Etiquetas ✅ (2026-12-14)
+
+Entregue (menu Estoque → Etiquetas):
+
+- **Imprimir**: lista de impressão (por usuário e loja, guardada no navegador), item pela busca
+  ou pelo leitor, quantidade por item, modelo e "começar na etiqueta nº" (folha), aviso dos itens
+  sem código com "Gerar códigos internos", prévia em escala e impressão pela janela do navegador.
+  Depois de imprimir, "Limpar a lista".
+- **Atalhos**: "Imprimir etiquetas" na entrada confirmada (as quantidades da entrada) e
+  "Etiquetas" no produto (uma de cada variação ativa).
+- **Pendentes**: itens com saldo cujo preço mudou desde a última etiqueta (com o preço antigo e a
+  data) ou que nunca tiveram etiqueta nesta loja; filtro por categoria; marcar e mandar para a
+  lista com a quantidade do saldo.
+- **Modelos** (gerente/admin): a partir dos prontos; medidas, colunas/linhas, espaços, margens
+  ("Centralizar na folha"), resolução da impressora, o que aparece (nome, cor e aparelho, preço,
+  código de barras, SKU), padrão e ativo; prévia ao vivo e página de teste.
+- **Celular**: lista em cartões e pendentes com saldo e preço embaixo do nome.
+
+Rotas novas (`/api/v1/etiquetas`): `GET modelos` · `POST dados` · `POST impressoes` ·
+`GET pendentes` (permissão `etiquetas.imprimir`) · `POST modelos` · `PATCH modelos/:id` ·
+`POST codigos-internos` (`cadastros.gerenciar`).
+
+Testes: regras puras (codificação EAN-13 com dígito e paridades, módulo por resolução, início
+das barras na grade de pontos, tamanho e capacidade da página, posições com "começar em",
+centralização, validação dos modelos e dos pedidos), integração — modelos (padrão único, folha
+que não cabe, nome repetido, permissão, outra empresa), escolha do código (interno, fabricante
+exclusivo, repetido, não EAN, dígito errado) e geração de internos, impressão registrada e
+imutável, recusas (item/modelo desativado, item repetido, acima do limite), pendentes por loja
+depois de mudança de preço — e um teste de ponta a ponta (modelo pela tela, lista vinda da
+entrada, código interno gerado, impressão conferida etiqueta por etiqueta, pendente depois do
+preço novo).
+
+Limitações conhecidas:
+
+- Sem linguagem própria de impressora (ZPL/EPL/TSPL): depende da janela de impressão e do driver
+  (tamanho do papel, margens "Nenhuma", escala 100%).
+- A impressão é registrada ao abrir a janela de impressão, mesmo que o usuário cancele nela.
+- Só EAN-13 (sem Code 128 nem QR); código do fabricante que não seja EAN-13 não vai para a
+  etiqueta.
+- Os pendentes percorrem todo o histórico de impressões da loja (rápido para o volume de uma
+  loja; com muitos anos de histórico pode precisar de uma tabela de "última etiqueta").
