@@ -7,6 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import type { ErroCampo, RespostaErro } from '@loja/shared';
+import { DrizzleQueryError } from 'drizzle-orm';
 import type { Response } from 'express';
 import { ZodError } from 'zod';
 import { MENSAGENS_DUPLICIDADE } from './duplicidade.js';
@@ -55,6 +56,22 @@ function erroPostgres(erro: unknown): ErroPostgres | null {
     atual = (atual as { cause?: unknown }).cause;
   }
   return null;
+}
+
+/**
+ * Texto do erro inesperado para o log. A mensagem (e a pilha) de `DrizzleQueryError` traz os
+ * parâmetros da consulta — e-mail, nome, CPF/CNPJ, hash de senha (LGPD) —, então dela só vão o
+ * SQL e a causa (código e mensagem do Postgres). O `detail` do Postgres também fica de fora,
+ * porque costuma repetir os valores da linha.
+ */
+export function textoDoLog(erro: unknown): string {
+  if (erro instanceof DrizzleQueryError) {
+    const causa = erro.cause as { code?: unknown; message?: unknown } | undefined;
+    const codigo = typeof causa?.code === 'string' ? ` [${causa.code}]` : '';
+    const mensagem = typeof causa?.message === 'string' ? causa.message : 'sem causa informada';
+    return `Falha na consulta ao banco${codigo}: ${mensagem}\nSQL: ${erro.query}`;
+  }
+  return erro instanceof Error ? (erro.stack ?? erro.message) : String(erro);
 }
 
 export function camposZod(erro: ZodError): ErroCampo[] {
@@ -143,7 +160,7 @@ export class FiltroErros implements ExceptionFilter {
       ];
     }
 
-    this.logger.error(erro instanceof Error ? (erro.stack ?? erro.message) : String(erro));
+    this.logger.error(textoDoLog(erro));
     return [
       HttpStatus.INTERNAL_SERVER_ERROR,
       { erro: { codigo: 'ERRO_INTERNO', mensagem: 'Erro interno. Tente novamente.' } },

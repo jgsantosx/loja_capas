@@ -51,6 +51,7 @@ async function novoItem(preco = 4990, estoque = 10): Promise<string> {
 interface Venda {
   id: string;
   numero: number;
+  status: string;
   total: number;
   formasPagamento: string;
   itens: { id: string; quantidade: number; total: number; quantidadeDevolvida: number }[];
@@ -120,7 +121,7 @@ interface Devolucao {
   reembolsoAutorizadoPor: { id: string } | null;
   custoTotal: number | null;
   itens: { quantidade: number; valor: number; destino: string; custoUnitario: number | null }[];
-  usosVale: { venda: { numero: number; status: string }; valor: number }[];
+  usosVale: { venda: { id: string; numero: number; status: string }; valor: number }[];
 }
 
 async function devolverOk(
@@ -357,6 +358,38 @@ describe('troca com vale', () => {
     );
     expect(respostas.map((r) => r.status).sort()).toEqual([201, 422]);
     expect((await vale(d.numero)).body.saldo).toBe(0);
+  });
+
+  it('a mesma venda com vale, reenviada ao mesmo tempo, devolve a venda já gravada (V2)', async () => {
+    const capa = await novoItem(4990);
+    const v = await vender(comoGerente, [{ variacaoId: capa, quantidade: 1, precoUnitario: 4990 }]);
+    const d = await devolverOk(comoGerente, v.id, [{ vendaItemId: v.itens[0]!.id, quantidade: 1 }]);
+    const estoqueAntes = await saldo(capa);
+    // A tela reenvia com a mesma chave quando a resposta não chega (proxy, conexão caiu).
+    const corpo = {
+      chaveIdempotencia: randomUUID(),
+      itens: [{ variacaoId: capa, quantidade: 1, precoUnitario: 4990 }],
+      descontoGeral: 0,
+      vales: [{ devolucaoId: d.id, valor: 4990 }],
+      pagamentos: [],
+    };
+    const respostas = await Promise.all(
+      Array.from({ length: 4 }, () => comoVendedor.post(`${API}/vendas`).send(corpo)),
+    );
+
+    for (const r of respostas) expect(r.status, JSON.stringify(r.body)).toBe(201);
+    expect(new Set(respostas.map((r) => r.body.id)).size).toBe(1);
+    const { rows } = await amb.banco.execute<{ n: number }>(
+      sql`select count(*)::int as n from vendas where chave_idempotencia = ${corpo.chaveIdempotencia}`,
+    );
+    expect(rows[0]!.n).toBe(1);
+    expect(await saldo(capa)).toBe(estoqueAntes - 1);
+    const usado = await comoGerente.get(`${API}/devolucoes/${d.id}`);
+    expect(usado.body.saldoVale).toBe(0);
+    expect(usado.body.usosVale).toEqual([
+      expect.objectContaining({ venda: expect.objectContaining({ status: 'FINALIZADA' }) }),
+    ]);
+    expect(usado.body.usosVale[0].valor).toBe(4990);
   });
 });
 
@@ -645,5 +678,259 @@ describe('fechamento e relatórios', () => {
     expect(grupo(dia)).toMatchObject({ vendas: 1, faturamento: 4990, devolucoes: 0 });
     expect(grupo(hoje()).devolucoes).toBeGreaterThanOrEqual(4990);
     expect(d.valorTotal).toBe(4990);
+  });
+});
+
+/** Resumo de um par de respostas para a mensagem de falha. */
+const resumoPar = (
+  rotulo: string,
+  ...respostas: { status: number; body: { erro?: unknown; status?: unknown } }[]
+) =>
+  `${rotulo}: ${respostas.map((r) => `${r.status} ${JSON.stringify(r.body.erro ?? r.body.status)}`).join(' | ')}`;
+
+describe('cancelamento ao mesmo tempo que outra operação (D5, D6, D8)', () => {
+  it('cancelar a devolução e pagar uma venda com o vale dela ao mesmo tempo: só uma das duas acontece', async () => {
+    const capa = await novoItem(4990, 20);
+    const outra = await novoItem(4990, 20);
+    const devolvidas: Devolucao[] = [];
+    for (let k = 0; k < 4; k++) {
+      const v = await vender(comoGerente, [
+        { variacaoId: capa, quantidade: 1, precoUnitario: 4990 },
+      ]);
+      devolvidas.push(
+        await devolverOk(comoGerente, v.id, [{ vendaItemId: v.itens[0]!.id, quantidade: 1 }]),
+      );
+    }
+    expect(await saldo(capa)).toBe(20);
+
+    // Para cada vale: o gerente cancela a devolução enquanto o caixa paga uma venda com ele.
+    const respostas = await Promise.all(
+      devolvidas.flatMap((d) => [
+        comoGerente
+          .post(`${API}/devolucoes/${d.id}/cancelar`)
+          .send({ motivo: 'Registrada errado' }),
+        venderBruto(comoVendedor, [{ variacaoId: outra, quantidade: 1, precoUnitario: 4990 }], {
+          vales: [{ devolucaoId: d.id, valor: 4990 }],
+        }),
+      ]),
+    );
+
+    let capaEsperada = 20;
+    let outraEsperada = 20;
+    for (const [k, d] of devolvidas.entries()) {
+      const cancelamento = respostas[2 * k]!;
+      const venda = respostas[2 * k + 1]!;
+      const resumo = resumoPar(`devolução ${d.numero}`, cancelamento, venda);
+      expect(
+        [cancelamento.status === 200, venda.status === 201].filter(Boolean),
+        resumo,
+      ).toHaveLength(1);
+      const detalhe = (await comoGerente.get(`${API}/devolucoes/${d.id}`)).body as Devolucao;
+      if (cancelamento.status === 200) {
+        // O vale deixou de valer antes de a venda o usar.
+        expect(venda.status, resumo).toBe(422);
+        expect(venda.body.erro.codigo, resumo).toBe('VALE_INVALIDO');
+        expect(detalhe).toMatchObject({ status: 'CANCELADA', saldoVale: 0, usosVale: [] });
+        capaEsperada -= 1; // a unidade devolvida sai de novo
+      } else {
+        // A venda usou o vale antes: a devolução não pode mais ser cancelada.
+        expect(cancelamento.status, resumo).toBe(422);
+        expect(cancelamento.body.erro.codigo, resumo).toBe('VALE_USADO');
+        expect(detalhe).toMatchObject({
+          status: 'CONFIRMADA',
+          saldoVale: 0,
+          usosVale: [{ venda: { id: venda.body.id, status: 'FINALIZADA' }, valor: 4990 }],
+        });
+        outraEsperada -= 1;
+      }
+    }
+    expect(await saldo(capa)).toBe(capaEsperada);
+    expect(await saldo(outra)).toBe(outraEsperada);
+    // Nenhuma venda finalizada ficou paga com vale de devolução cancelada.
+    const { rows } = await amb.banco.execute<{ n: number }>(sql`
+      select count(*)::int as n from vendas_vales vv
+        join vendas v on v.id = vv.venda_id
+        join devolucoes d on d.id = vv.devolucao_id
+       where v.status = 'FINALIZADA' and d.status = 'CANCELADA'`);
+    expect(rows[0]!.n).toBe(0);
+    expect((await comoGerente.get(`${API}/estoque/conferencia`)).body.divergencias).toEqual([]);
+  });
+
+  it('cancelar a venda e devolver dela ao mesmo tempo: só uma das duas acontece', async () => {
+    const capa = await novoItem(4990, 20);
+    const vendas: Venda[] = [];
+    for (let k = 0; k < 4; k++) {
+      vendas.push(
+        await vender(comoGerente, [{ variacaoId: capa, quantidade: 2, precoUnitario: 4990 }]),
+      );
+    }
+    expect(await saldo(capa)).toBe(12);
+
+    // Para cada venda: o gerente cancela enquanto o vendedor devolve uma unidade.
+    const respostas = await Promise.all(
+      vendas.flatMap((v) => [
+        comoGerente.post(`${API}/vendas/${v.id}/cancelar`).send({ motivo: 'Cliente desistiu' }),
+        devolver(comoVendedor, v.id, [{ vendaItemId: v.itens[0]!.id, quantidade: 1 }]),
+      ]),
+    );
+
+    let esperado = 12;
+    for (const [k, v] of vendas.entries()) {
+      const cancelamento = respostas[2 * k]!;
+      const devolucao = respostas[2 * k + 1]!;
+      const resumo = resumoPar(`venda ${v.numero}`, cancelamento, devolucao);
+      expect(
+        [cancelamento.status === 200, devolucao.status === 201].filter(Boolean),
+        resumo,
+      ).toHaveLength(1);
+      const detalhe = await venda(v.id);
+      if (cancelamento.status === 200) {
+        expect(devolucao.status, resumo).toBe(422);
+        expect(devolucao.body.erro.codigo, resumo).toBe('VENDA_CANCELADA');
+        expect(detalhe).toMatchObject({ status: 'CANCELADA', devolucoes: [] });
+        esperado += 2; // as duas unidades voltam pelo estorno da venda
+      } else {
+        expect(cancelamento.status, resumo).toBe(422);
+        expect(cancelamento.body.erro.codigo, resumo).toBe('VENDA_COM_DEVOLUCAO');
+        expect(detalhe.status).toBe('FINALIZADA');
+        expect(detalhe.devolucoes).toMatchObject([{ status: 'CONFIRMADA' }]);
+        esperado += 1; // só a unidade devolvida volta
+      }
+    }
+    // Nunca as duas coisas: o estoque não sobe além do que foi vendido.
+    expect(await saldo(capa)).toBe(esperado);
+    expect((await comoGerente.get(`${API}/estoque/conferencia`)).body.divergencias).toEqual([]);
+  });
+
+  it('dois cancelamentos da mesma devolução ao mesmo tempo: um vence e o estorno não se repete (E7)', async () => {
+    const capa = await novoItem(4990, 20);
+    const devolvidas: Devolucao[] = [];
+    for (let k = 0; k < 3; k++) {
+      const v = await vender(comoGerente, [
+        { variacaoId: capa, quantidade: 2, precoUnitario: 4990 },
+      ]);
+      devolvidas.push(
+        await devolverOk(comoGerente, v.id, [{ vendaItemId: v.itens[0]!.id, quantidade: 2 }]),
+      );
+    }
+    expect(await saldo(capa)).toBe(20);
+
+    const respostas = await Promise.all(
+      devolvidas.flatMap((d) =>
+        [0, 1].map(() =>
+          comoGerente.post(`${API}/devolucoes/${d.id}/cancelar`).send({ motivo: 'Em dobro' }),
+        ),
+      ),
+    );
+    for (const [k, d] of devolvidas.entries()) {
+      const par = respostas.slice(2 * k, 2 * k + 2);
+      const resumo = resumoPar(`devolução ${d.numero}`, ...par);
+      expect(par.map((r) => r.status).sort(), resumo).toEqual([200, 409]);
+      expect(par.find((r) => r.status === 409)!.body.erro.codigo, resumo).toBe('JA_CANCELADA');
+    }
+    const { rows } = await amb.banco.execute<{ devolucoes: number; estornos: number }>(sql`
+      select count(*) filter (where tipo = 'DEVOLUCAO')::int as devolucoes,
+             count(*) filter (where tipo = 'ESTORNO')::int as estornos
+        from movimentacoes
+       where origem_tipo = 'DEVOLUCAO' and origem_id in ${devolvidas.map((d) => d.id)}`);
+    expect(rows[0]).toEqual({ devolucoes: 3, estornos: 3 });
+    expect(await saldo(capa)).toBe(14);
+    expect((await comoGerente.get(`${API}/estoque/conferencia`)).body.divergencias).toEqual([]);
+  });
+});
+
+describe('histórico imutável no banco', () => {
+  /** O gatilho recusa com P0H01; a mensagem diz qual tabela e qual operação. */
+  async function recusado(comando: ReturnType<typeof sql>, mensagem: string | RegExp) {
+    await expect(amb.banco.execute(comando)).rejects.toMatchObject({
+      cause: expect.objectContaining({
+        code: 'P0H01',
+        message: typeof mensagem === 'string' ? mensagem : expect.stringMatching(mensagem),
+      }),
+    });
+  }
+
+  it('itens devolvidos e vales usados: o banco recusa UPDATE, DELETE e TRUNCATE', async () => {
+    const capa = await novoItem(4990);
+    const v = await vender(comoGerente, [{ variacaoId: capa, quantidade: 2, precoUnitario: 4990 }]);
+    const d = await devolverOk(comoGerente, v.id, [{ vendaItemId: v.itens[0]!.id, quantidade: 2 }]);
+    await vender(comoGerente, [{ variacaoId: capa, quantidade: 1, precoUnitario: 4990 }], {
+      vales: [{ devolucaoId: d.id, valor: 4990 }],
+    });
+
+    const somenteInsercao = (tabela: string, operacao: string) =>
+      `A tabela "${tabela}" é somente-inserção: ${operacao} não é permitido`;
+    await recusado(
+      sql`update devolucoes_itens set quantidade = 1, valor = 1 where devolucao_id = ${d.id}`,
+      somenteInsercao('devolucoes_itens', 'UPDATE'),
+    );
+    await recusado(
+      sql`delete from devolucoes_itens where devolucao_id = ${d.id}`,
+      somenteInsercao('devolucoes_itens', 'DELETE'),
+    );
+    await recusado(sql`truncate devolucoes_itens`, somenteInsercao('devolucoes_itens', 'TRUNCATE'));
+    await recusado(
+      sql`update vendas_vales set valor = 1 where devolucao_id = ${d.id}`,
+      somenteInsercao('vendas_vales', 'UPDATE'),
+    );
+    await recusado(
+      sql`delete from vendas_vales where devolucao_id = ${d.id}`,
+      somenteInsercao('vendas_vales', 'DELETE'),
+    );
+    await recusado(sql`truncate vendas_vales`, somenteInsercao('vendas_vales', 'TRUNCATE'));
+
+    // Nada mudou.
+    const usado = (await comoGerente.get(`${API}/devolucoes/${d.id}`)).body as Devolucao;
+    expect(usado).toMatchObject({ valorTotal: 9980, saldoVale: 4990, itens: [{ quantidade: 2 }] });
+    expect(usado.usosVale).toHaveLength(1);
+  });
+
+  it('devolução: só o cancelamento, uma vez; nunca excluída nem esvaziada', async () => {
+    const capa = await novoItem(4990);
+    const v = await vender(comoGerente, [{ variacaoId: capa, quantidade: 1, precoUnitario: 4990 }]);
+    const d = await devolverOk(comoGerente, v.id, [{ vendaItemId: v.itens[0]!.id, quantidade: 1 }]);
+    const soCancelamento = /^Devolução confirmada só pode ser cancelada, uma única vez$/;
+
+    // Confirmada: valores e restituição não mudam, nem junto com o cancelamento.
+    await recusado(
+      sql`update devolucoes set valor_total = 1, valor_vale = 1 where id = ${d.id}`,
+      soCancelamento,
+    );
+    await recusado(
+      sql`update devolucoes set status = 'CANCELADA', cancelado_por = ${idGerente},
+          cancelado_em = now(), motivo_cancelamento = 'x', valor_vale = 0 where id = ${d.id}`,
+      soCancelamento,
+    );
+    await recusado(
+      sql`delete from devolucoes where id = ${d.id}`,
+      /^Devolução não pode ser excluída, apenas cancelada$/,
+    );
+    // CASCADE para passar da chave estrangeira: quem recusa é o gatilho da própria tabela.
+    await recusado(
+      sql`truncate devolucoes cascade`,
+      'A tabela "devolucoes" é somente-inserção: TRUNCATE não é permitido',
+    );
+
+    // Cancelada pelo caminho certo, não volta a valer nem muda de novo.
+    const c = await comoGerente
+      .post(`${API}/devolucoes/${d.id}/cancelar`)
+      .send({ motivo: 'Registrada errado' });
+    expect(c.status, JSON.stringify(c.body)).toBe(200);
+    await recusado(
+      sql`update devolucoes set status = 'CONFIRMADA', cancelado_por = null, cancelado_em = null,
+          motivo_cancelamento = null where id = ${d.id}`,
+      soCancelamento,
+    );
+    await recusado(
+      sql`update devolucoes set motivo_cancelamento = 'Outro motivo' where id = ${d.id}`,
+      soCancelamento,
+    );
+    const depois = (await comoGerente.get(`${API}/devolucoes/${d.id}`)).body;
+    expect(depois).toMatchObject({
+      status: 'CANCELADA',
+      valorTotal: 4990,
+      valorVale: 4990,
+      cancelamento: { motivo: 'Registrada errado' },
+    });
   });
 });

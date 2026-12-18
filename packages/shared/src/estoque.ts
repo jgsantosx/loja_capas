@@ -254,8 +254,10 @@ export interface ItemEntradaDto {
   id: string;
   variacao: VariacaoRefDto;
   quantidade: number;
-  custoUnitario: number;
-  total: number;
+  /** Custo da nota (só para quem movimenta estoque; o vendedor recebe null). */
+  custoUnitario: number | null;
+  /** Quantidade × custo (só para quem movimenta estoque). */
+  total: number | null;
 }
 
 export interface EntradaResumoDto {
@@ -267,7 +269,8 @@ export interface EntradaResumoDto {
   dataDocumento: string | null;
   quantidadeItens: number;
   quantidadeUnidades: number;
-  valorTotal: number;
+  /** Soma de quantidade × custo (só para quem movimenta estoque; o vendedor recebe null). */
+  valorTotal: number | null;
   criadoPor: UsuarioRefDto;
   criadoEm: string;
 }

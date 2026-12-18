@@ -21,6 +21,7 @@ import {
 import {
   exigirLoja,
   nomesUsuarios,
+  podeVerCusto,
   proximoNumero,
   refsVariacoes,
   validarVariacoes,
@@ -58,8 +59,9 @@ export class EntradasService {
         .offset((filtro.pagina - 1) * filtro.porPagina),
       this.banco.$count(entradas, onde),
     ]);
+    const verCusto = podeVerCusto(ctx);
     return {
-      itens: linhas.map((l) => this.paraResumo(l)),
+      itens: linhas.map((l) => this.paraResumo(l, verCusto)),
       total,
       pagina: filtro.pagina,
       porPagina: filtro.porPagina,
@@ -83,15 +85,17 @@ export class EntradasService {
       itens.map((i) => i.variacaoId),
     );
     const pessoas = await nomesUsuarios(executor, [l.canceladoPor]);
+    // O vendedor consulta a entrada (atalho das etiquetas), mas não vê o custo da compra.
+    const verCusto = podeVerCusto(ctx);
     return {
-      ...this.paraResumo(l),
+      ...this.paraResumo(l, verCusto),
       observacao: l.observacao,
       itens: itens.map((i) => ({
         id: i.id,
         variacao: refs.get(i.variacaoId)!,
         quantidade: i.quantidade,
-        custoUnitario: i.custoUnitario,
-        total: i.quantidade * i.custoUnitario,
+        custoUnitario: verCusto ? i.custoUnitario : null,
+        total: verCusto ? i.quantidade * i.custoUnitario : null,
       })),
       cancelamento: l.canceladoPor
         ? {
@@ -249,6 +253,7 @@ export class EntradasService {
 
   private paraResumo(
     l: Awaited<ReturnType<ReturnType<EntradasService['consultaResumo']>['execute']>>[number],
+    verCusto: boolean,
   ): EntradaResumoDto {
     return {
       id: l.id,
@@ -259,7 +264,7 @@ export class EntradasService {
       dataDocumento: l.dataDocumento,
       quantidadeItens: l.quantidadeItens,
       quantidadeUnidades: l.quantidadeUnidades,
-      valorTotal: Number(l.valorTotal),
+      valorTotal: verCusto ? Number(l.valorTotal) : null,
       criadoPor: { id: l.criadoPorId, nome: l.criadoPorNome },
       criadoEm: l.criadoEm.toISOString(),
     };

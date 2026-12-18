@@ -84,6 +84,8 @@ export class AuthController {
 
   @Put('senha')
   @HttpCode(204)
+  // Confere a senha atual: mesmo limite de tentativas por IP do login (regra A4).
+  @UseGuards(ThrottlerGuard)
   @ApiCookieAuth()
   @ApiOperation({ summary: 'Troca a própria senha (encerra as outras sessões)' })
   trocarSenha(

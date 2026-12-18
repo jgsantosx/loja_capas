@@ -215,6 +215,49 @@ describe('entradas e custo médio', () => {
     ).toEqual([3, 0]);
   });
 
+  it('o vendedor vê a entrada, mas sem custo (lista e detalhe); gerente e administrador veem', async () => {
+    const v = await novoProduto(['Marrom']);
+    const r = await entrada([{ variacaoId: v.Marrom!, quantidade: 4, custoUnitario: 1250 }], {
+      fornecedorId: id.fornecedor,
+      numeroNf: 'CUSTO-1',
+    });
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    const admin = await criarUsuario(amb.banco, { empresaId: empresa.empresaId, papel: 'ADMIN' });
+    const comoAdmin = await amb.logar(admin.email);
+    await comoAdmin.put(`${API}/auth/sessao/loja`).send({ lojaId: empresa.lojaIds[0] });
+
+    const naLista = async (agente: Agente) => {
+      const lista = await agente.get(`${API}/entradas`).query({ variacaoId: v.Marrom });
+      expect(lista.status, JSON.stringify(lista.body)).toBe(200);
+      expect(lista.body.itens).toHaveLength(1);
+      return lista.body.itens[0];
+    };
+    const detalhe = async (agente: Agente) => {
+      const d = await agente.get(`${API}/entradas/${r.body.id}`);
+      expect(d.status, JSON.stringify(d.body)).toBe(200);
+      return d.body;
+    };
+
+    expect(await naLista(comoVendedor)).toMatchObject({ numeroNf: 'CUSTO-1', valorTotal: null });
+    const doVendedor = await detalhe(comoVendedor);
+    expect(doVendedor).toMatchObject({
+      numeroNf: 'CUSTO-1',
+      quantidadeUnidades: 4,
+      valorTotal: null,
+      itens: [{ quantidade: 4, custoUnitario: null, total: null }],
+    });
+    // O atalho "Imprimir etiquetas" continua funcionando: o vendedor recebe SKU e quantidade.
+    expect(doVendedor.itens[0].variacao.id).toBe(v.Marrom);
+
+    for (const agente of [comoGerente, comoAdmin]) {
+      expect(await naLista(agente)).toMatchObject({ valorTotal: 5000 });
+      expect(await detalhe(agente)).toMatchObject({
+        valorTotal: 5000,
+        itens: [{ quantidade: 4, custoUnitario: 1250, total: 5000 }],
+      });
+    }
+  });
+
   it('valida itens, fornecedor e permissão', async () => {
     const v = await novoProduto(['Verde']);
     const item = { variacaoId: v.Verde!, quantidade: 1, custoUnitario: 100 };
@@ -356,6 +399,79 @@ describe('cancelamentos (estornos — E2, E7)', () => {
     expect(r.status).toBe(200);
     expect(await saldo(v.Vermelho!)).toMatchObject({ quantidade: 8, custoMedio: 1500 });
   });
+
+  it('entrada e saída canceladas duas vezes ao mesmo tempo: uma vence e cada item tem um estorno só (L7)', async () => {
+    const v = await novoProduto(['Preto', 'Branco']);
+    await entrada([
+      { variacaoId: v.Preto!, quantidade: 20, custoUnitario: 1000 },
+      { variacaoId: v.Branco!, quantidade: 20, custoUnitario: 1000 },
+    ]);
+    const entradas = await Promise.all(
+      Array.from({ length: 3 }, () =>
+        entrada([
+          { variacaoId: v.Preto!, quantidade: 2, custoUnitario: 1000 },
+          { variacaoId: v.Branco!, quantidade: 1, custoUnitario: 1000 },
+        ]),
+      ),
+    );
+    const saidas = await Promise.all(
+      Array.from({ length: 3 }, () =>
+        saida([
+          { variacaoId: v.Preto!, quantidade: 1 },
+          { variacaoId: v.Branco!, quantidade: 2 },
+        ]),
+      ),
+    );
+    for (const r of [...entradas, ...saidas]) expect(r.status, JSON.stringify(r.body)).toBe(201);
+    const docs = [
+      ...entradas.map((r) => ({ rota: 'entradas', id: r.body.id as string })),
+      ...saidas.map((r) => ({ rota: 'saidas', id: r.body.id as string })),
+    ];
+
+    const respostas = await Promise.all(
+      docs.flatMap((d) =>
+        [0, 1].map(() =>
+          comoGerente
+            .post(`${API}/${d.rota}/${d.id}/cancelar`)
+            .send({ motivo: 'Cancelamento duplo' }),
+        ),
+      ),
+    );
+    docs.forEach((d, k) => {
+      const par = respostas.slice(2 * k, 2 * k + 2);
+      const resumo = `${d.rota} ${d.id}: ${par.map((r) => `${r.status} ${JSON.stringify(r.body.erro ?? r.body.status)}`).join(' | ')}`;
+      expect(par.map((r) => r.status).sort(), resumo).toEqual([200, 409]);
+      expect(par.find((r) => r.status === 409)!.body.erro.codigo, resumo).toBe('JA_CANCELADA');
+    });
+
+    // Cada movimentação original tem exatamente um estorno.
+    const { rows } = await amb.banco.execute<{ originais: number; estornos: number }>(sql`
+      select count(*) filter (where tipo <> 'ESTORNO')::int as originais,
+             count(*) filter (where tipo = 'ESTORNO')::int as estornos
+        from movimentacoes where origem_id in ${docs.map((d) => d.id)}`);
+    expect(rows[0]).toEqual({ originais: 12, estornos: 12 });
+    expect((await saldo(v.Preto!)).quantidade).toBe(20);
+    expect((await saldo(v.Branco!)).quantidade).toBe(20);
+    expect((await comoGerente.get(`${API}/estoque/conferencia`)).body.divergencias).toEqual([]);
+  });
+
+  it('o banco recusa um segundo estorno da mesma movimentação (movimentacoes_estorna_uk)', async () => {
+    const v = await novoProduto(['Cinza']);
+    const e = await entrada([{ variacaoId: v.Cinza!, quantidade: 3, custoUnitario: 500 }]);
+    await entrada([{ variacaoId: v.Cinza!, quantidade: 3, custoUnitario: 500 }]);
+    await comoGerente.post(`${API}/entradas/${e.body.id}/cancelar`).send({ motivo: 'Errada' });
+    const [estorno] = await extrato(v.Cinza!);
+    expect(estorno).toMatchObject({ tipo: 'ESTORNO', quantidade: -3, saldoApos: 3 });
+    await expect(
+      amb.banco.execute(sql`insert into movimentacoes
+        (empresa_id, loja_id, variacao_id, tipo, quantidade, custo_unitario, saldo_apos,
+         custo_medio_apos, origem_tipo, origem_id, usuario_id, estorna_id)
+        values (${empresa.empresaId}, ${empresa.lojaIds[0]}, ${v.Cinza}, 'ESTORNO', -3, 0, 0, 0,
+                'ENTRADA', ${e.body.id}, ${gerenteId}, ${estorno!.estornaId})`),
+    ).rejects.toMatchObject({
+      cause: expect.objectContaining({ code: '23505', constraint: 'movimentacoes_estorna_uk' }),
+    });
+  });
 });
 
 describe('inventário', () => {
@@ -466,6 +582,55 @@ describe('mínimo, máximo e localização', () => {
       .send({ maximo: 1 });
     expect(ruim.status).toBe(422);
     expect(ruim.body.erro.codigo).toBe('MAXIMO_MENOR_QUE_MINIMO');
+  });
+
+  it('a edição individual grava auditoria com antes e depois, como a edição em massa', async () => {
+    const v = await novoProduto(['Cinza']);
+    const sku = (await comoGerente.get(`${API}/variacoes/${v.Cinza}`)).body.sku;
+    const registros = async () =>
+      (
+        await amb.banco.execute<{
+          usuario_id: string;
+          entidade_id: string;
+          acao: string;
+          antes: unknown;
+          depois: unknown;
+        }>(
+          sql`select usuario_id, entidade_id, acao, antes, depois from auditoria
+              where empresa_id = ${empresa.empresaId} and entidade = 'estoque_minimo_maximo'
+                and antes->'itens'->0->>'sku' = ${sku}
+              order by criado_em, id`,
+        )
+      ).rows;
+
+    const primeira = await comoGerente
+      .patch(`${API}/estoque/variacoes/${v.Cinza}`)
+      .send({ minimo: 2, maximo: 8 });
+    expect(primeira.status, JSON.stringify(primeira.body)).toBe(200);
+    const segunda = await comoGerente
+      .patch(`${API}/estoque/variacoes/${v.Cinza}`)
+      .send({ localizacao: 'Vitrine 1' });
+    expect(segunda.status).toBe(200);
+    // Sem mudança, sem registro; recusada, também não.
+    await comoGerente.patch(`${API}/estoque/variacoes/${v.Cinza}`).send({ minimo: 2 });
+    await comoGerente.patch(`${API}/estoque/variacoes/${v.Cinza}`).send({ maximo: 1 });
+
+    expect(await registros()).toEqual([
+      {
+        usuario_id: gerenteId,
+        entidade_id: empresa.lojaIds[0],
+        acao: 'ATUALIZAR',
+        antes: { itens: [{ sku, minimo: null, maximo: null, localizacao: null }] },
+        depois: { itens: [{ sku, minimo: 2, maximo: 8, localizacao: null }] },
+      },
+      {
+        usuario_id: gerenteId,
+        entidade_id: empresa.lojaIds[0],
+        acao: 'ATUALIZAR',
+        antes: { itens: [{ sku, minimo: 2, maximo: 8, localizacao: null }] },
+        depois: { itens: [{ sku, minimo: 2, maximo: 8, localizacao: 'Vitrine 1' }] },
+      },
+    ]);
   });
 });
 

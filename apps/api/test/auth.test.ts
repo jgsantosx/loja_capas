@@ -220,4 +220,71 @@ describe('limite de tentativas de login (A4)', () => {
       await restrito.fechar();
     }
   });
+
+  it('a troca de senha também bloqueia com 429 depois do limite (senha atual errada)', async () => {
+    const restrito = await criarAmbiente({ LOGIN_LIMITE_POR_MINUTO: '3' });
+    try {
+      const e = await criarEmpresa(restrito.banco);
+      const u = await criarUsuario(restrito.banco, {
+        empresaId: e.empresaId,
+        papel: 'VENDEDOR',
+        lojaIds: e.lojaIds,
+      });
+      const logado = await restrito.logar(u.email);
+      const corpo = { senhaAtual: 'chute-errado-1', novaSenha: 'nova-senha-123' };
+      for (let i = 0; i < 3; i++) {
+        const r = await logado.put(`${API}/auth/senha`).send(corpo);
+        expect(r.status).toBe(422);
+        expect(r.body.erro.codigo).toBe('SENHA_ATUAL_INCORRETA');
+      }
+      const bloqueado = await logado
+        .put(`${API}/auth/senha`)
+        .send({ senhaAtual: SENHA_PADRAO, novaSenha: 'nova-senha-123' });
+      expect(bloqueado.status).toBe(429);
+      expect(bloqueado.body.erro.codigo).toBe('MUITAS_TENTATIVAS');
+      // Bloqueada, a tentativa nem chega a conferir a senha: a atual continua valendo.
+      await expect(restrito.logar(u.email)).resolves.toBeDefined();
+    } finally {
+      await restrito.fechar();
+    }
+  });
+
+  it('a liberação do gerente no caixa (POST /autorizacoes) também bloqueia com 429 depois do limite', async () => {
+    const restrito = await criarAmbiente({ LOGIN_LIMITE_POR_MINUTO: '3' });
+    try {
+      const e = await criarEmpresa(restrito.banco);
+      const gerente = await criarUsuario(restrito.banco, {
+        empresaId: e.empresaId,
+        papel: 'GERENTE',
+        lojaIds: e.lojaIds,
+      });
+      const vendedor = await criarUsuario(restrito.banco, {
+        empresaId: e.empresaId,
+        papel: 'VENDEDOR',
+        lojaIds: e.lojaIds,
+      });
+      const caixa = await restrito.logar(vendedor.email);
+      // Força bruta na senha do gerente pelo caixa do vendedor.
+      const chute = { email: gerente.email, senha: 'chute-errado-1', acoes: ['DESCONTO'] };
+      for (let i = 0; i < 3; i++) {
+        const r = await caixa.post(`${API}/autorizacoes`).send(chute);
+        expect(r.status, JSON.stringify(r.body)).toBe(422);
+        expect(r.body.erro.codigo).toBe('AUTORIZACAO_NEGADA');
+      }
+      const bloqueado = await caixa
+        .post(`${API}/autorizacoes`)
+        .send({ ...chute, senha: SENHA_PADRAO });
+      expect(bloqueado.status).toBe(429);
+      expect(bloqueado.body.erro.codigo).toBe('MUITAS_TENTATIVAS');
+      // Bloqueada, nem a senha certa gera autorização.
+      const { rows } = await restrito.banco.execute<{ n: number }>(
+        sql`select count(*)::int as n from autorizacoes where empresa_id = ${e.empresaId}`,
+      );
+      expect(rows[0]!.n).toBe(0);
+      // O contador é da rota (A4): o login continua com o dele.
+      await expect(restrito.logar(gerente.email)).resolves.toBeDefined();
+    } finally {
+      await restrito.fechar();
+    }
+  });
 });

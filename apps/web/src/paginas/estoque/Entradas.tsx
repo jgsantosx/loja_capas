@@ -43,6 +43,7 @@ const POR_PAGINA = 30;
 
 export function Entradas() {
   const navegar = useNavigate();
+  // Quem movimenta estoque vê o custo; o vendedor consulta a entrada sem valores.
   const pode = usePode('estoque.movimentar');
   const [pagina, setPagina] = useState(1);
   const [status, setStatus] = useState<'' | StatusDocumento>('');
@@ -99,7 +100,7 @@ export function Entradas() {
                     <Table.Th>Fornecedor</Table.Th>
                     <Table.Th>Nota fiscal</Table.Th>
                     <Table.Th ta="right">Itens</Table.Th>
-                    <Table.Th ta="right">Valor</Table.Th>
+                    {pode && <Table.Th ta="right">Valor</Table.Th>}
                     <Table.Th>Situação</Table.Th>
                   </Table.Tr>
                 </Table.Thead>
@@ -129,7 +130,11 @@ export function Entradas() {
                       <Table.Td ta="right">
                         {e.quantidadeItens} · {e.quantidadeUnidades} un.
                       </Table.Td>
-                      <Table.Td ta="right">{formatarPreco(e.valorTotal)}</Table.Td>
+                      {pode && (
+                        <Table.Td ta="right">
+                          {e.valorTotal === null ? '—' : formatarPreco(e.valorTotal)}
+                        </Table.Td>
+                      )}
                       <Table.Td>
                         <SeloStatus status={e.status} />
                       </Table.Td>
@@ -298,6 +303,8 @@ export function EntradaDetalhe() {
   if (consulta.isPending) return <Loader />;
   if (consulta.isError) return <Alert color="red">{mensagemDeErro(consulta.error)}</Alert>;
   const e = consulta.data;
+  // O servidor só manda o custo para quem movimenta estoque.
+  const comCusto = e.valorTotal !== null;
   return (
     <Stack>
       <Anchor component={Link} to="/estoque/entradas" size="sm">
@@ -346,7 +353,9 @@ export function EntradaDetalhe() {
             }
           />
           <Campo rotulo="Registrada" valor={`${dataHora(e.criadoEm)} · ${e.criadoPor.nome}`} />
-          <Campo rotulo="Valor total" valor={formatarPreco(e.valorTotal)} />
+          {e.valorTotal !== null && (
+            <Campo rotulo="Valor total" valor={formatarPreco(e.valorTotal)} />
+          )}
         </SimpleGrid>
         {e.observacao && (
           <Text size="sm" mt="sm">
@@ -355,14 +364,14 @@ export function EntradaDetalhe() {
         )}
       </Paper>
       <Paper withBorder>
-        <Table.ScrollContainer minWidth={600}>
+        <Table.ScrollContainer minWidth={comCusto ? 600 : 520}>
           <Table verticalSpacing="xs">
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>Item</Table.Th>
                 <Table.Th ta="right">Quantidade</Table.Th>
-                <Table.Th ta="right">Custo unitário</Table.Th>
-                <Table.Th ta="right">Total</Table.Th>
+                {comCusto && <Table.Th ta="right">Custo unitário</Table.Th>}
+                {comCusto && <Table.Th ta="right">Total</Table.Th>}
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
@@ -377,8 +386,16 @@ export function EntradaDetalhe() {
                     </Text>
                   </Table.Td>
                   <Table.Td ta="right">{i.quantidade}</Table.Td>
-                  <Table.Td ta="right">{formatarPreco(i.custoUnitario)}</Table.Td>
-                  <Table.Td ta="right">{formatarPreco(i.total)}</Table.Td>
+                  {comCusto && (
+                    <Table.Td ta="right">
+                      {i.custoUnitario === null ? '—' : formatarPreco(i.custoUnitario)}
+                    </Table.Td>
+                  )}
+                  {comCusto && (
+                    <Table.Td ta="right">
+                      {i.total === null ? '—' : formatarPreco(i.total)}
+                    </Table.Td>
+                  )}
                 </Table.Tr>
               ))}
             </Table.Tbody>

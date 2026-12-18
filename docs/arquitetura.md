@@ -15,7 +15,7 @@ Aprovado em 2026-12-08. Alterações de rumo devem ser registradas na seção "R
 | 4   | Margem        | Sempre calculada, nunca digitada. Exibir margem sobre o preço (principal) e markup sobre o custo                                         |
 | 5   | Linguagem     | TypeScript                                                                                                                               |
 | 6   | Interface     | Telas funcionais simples a partir da Fase 2, com componentes prontos e tema padrão (sem trabalho de identidade visual)                   |
-| 7   | Fiscal        | Fora da primeira versão; campos fiscais (NCM etc.) previstos no modelo                                                                   |
+| 7   | Fiscal        | Fora da primeira versão; no modelo hoje só o NCM do produto, o resto entra com a NFC-e (Fase 15)                                         |
 | 8   | Hospedagem    | Nuvem                                                                                                                                    |
 | 9   | Dados atuais  | Planilha (Excel/CSV, inclusive exportada de outro sistema): importador com conferência antes de gravar; contagem inicial para o restante |
 | 10  | Permissões    | Cancelar venda e autorizar estoque negativo: gerente/admin. Vendedor dá até 10% de desconto; acima disso, gerente/admin                  |
@@ -202,6 +202,9 @@ entre lojas, notas fiscais.
 - E5. Concorrência: trava de linha em ordem fixa por SKU + atualização condicional.
 - E6. A movimentação vale no momento do registro; a data da nota é informativa.
 - E7. Entradas/saídas confirmadas não são editadas nem excluídas, apenas canceladas (geram estornos).
+- E8. A entrada recusa item (SKU ou produto) inativo e fornecedor inativo: não se compra o que saiu de linha.
+- E9. Entrada, saída e venda têm no máximo uma linha por SKU; o movimento de estoque recusa SKU repetido.
+- E10. Inventário finalizado não se desfaz; só o inventário aberto pode ser cancelado (sem motivo).
 
 **Custo**
 
@@ -212,12 +215,13 @@ entre lojas, notas fiscais.
 **Vendas**
 
 - V1. Finalização atômica (venda + itens + pagamentos + baixas).
-- V2. Chave de idempotência contra venda duplicada.
+- V2. Chave de idempotência contra venda duplicada: a mesma chave devolve a venda já gravada, inclusive quando a repetição esbarra numa regra (vale ou autorização que a primeira acabou de usar).
 - V3. Preço e custo gravados no item no momento da venda.
 - V4. Desconto por item e/ou total; nunca maior que o subtotal; vendedor até o limite configurado (10%); desconto do total rateado entre itens.
 - V5. Soma dos pagamentos = total; troco só em dinheiro.
 - V6. Cancelamento: status CANCELADA, estorno por item, quem/por quê registrados; uma vez só; gerente/admin.
 - V7. Numeração sequencial por loja.
+- V8. Parcelas de 1 a 24, só no cartão de crédito.
 
 **Trocas e devoluções** (Fase 7)
 
@@ -241,7 +245,7 @@ entre lojas, notas fiscais.
 
 **Catálogo**
 
-- K1. SKU único por empresa (sugestão automática editável); código de barras único por empresa; vários códigos por SKU.
+- K1. SKU único por empresa (sugestão automática editável); vários códigos de barras por SKU; um código pode se repetir entre variações do mesmo produto, nunca em outro produto da empresa.
 - K2. Tipos que "exigem compatibilidade" não aceitam SKU sem modelo ou conector.
 - K3. Marca do acessório e marca do aparelho em tabelas separadas.
 - K4. Nada com histórico é excluído — apenas inativado (vale para produtos, SKUs, usuários, lojas).
@@ -259,11 +263,14 @@ entre lojas, notas fiscais.
 - A1. Toda rota exige sessão, exceto login e saúde.
 - A2. Toda consulta é filtrada pela empresa da sessão; ids de outra empresa respondem "não encontrado".
 - A3. Mensagem de login nunca revela se o e-mail existe.
-- A4. Login limitado por IP (padrão: 10 tentativas/minuto).
+- A4. Login, troca de senha e liberação do gerente limitados por IP (`LOGIN_LIMITE_POR_MINUTO`, padrão 10 tentativas/minuto), com contador próprio em cada rota.
 - A5. Trocar a senha encerra as demais sessões; redefinir/inativar um usuário encerra todas as dele.
 - A6. Um administrador não pode rebaixar nem inativar a si mesmo; a empresa sempre mantém ao menos um admin ativo.
 - A7. Não é possível inativar a última loja ativa.
-- A8. Alterações de cadastro geram registro em `auditoria` (sem senhas nem tokens).
+- A8. Alterações de cadastro geram registro em `auditoria` (sem senhas nem tokens), inclusive mínimo, máximo e local de estoque, um a um ou em massa. Também os eventos de acesso: login, login recusado (com IP), logout, troca e redefinição de senha, autorização do gerente concedida ou negada.
+- A9. O administrador opera em todas as lojas ativas da empresa, sem vínculo; gerente e vendedor só nas lojas a que estão vinculados, e precisam de ao menos uma.
+- A10. No login, a loja é escolhida sozinha quando o usuário tem acesso a uma só; com mais de uma, ele escolhe e pode trocar durante a sessão.
+- A11. A sessão expira depois de `SESSAO_DURACAO_HORAS` (padrão 12 h) sem uso; o uso renova o prazo (no máximo uma escrita a cada 5 minutos). O cookie dura até 30 dias, mas quem decide a expiração é o servidor.
 
 ---
 
@@ -306,22 +313,22 @@ A matriz vive em `packages/shared/src/permissoes.ts`. O limite de desconto do ve
 | 6. Relatórios     | Indicadores do escopo + lucro bruto, perdas, estoque parado por modelo                                                              | Números batem com o histórico                                     |
 | 7. Trocas         | Devolução de itens de uma venda, vale-troca, devolução do dinheiro, cancelamento, reflexo no estoque e nos relatórios               | Estoque, vale e relatórios batem depois de troca e cancelamento   |
 | 8. Etiquetas      | Modelos de rolo e de folha A4, impressão pelo navegador com EAN-13, lista vinda da entrada e do produto, pendentes por preço        | Códigos impressos são lidos; pendentes refletem mudança de preço  |
-| Depois            | Compras, caixa, clientes, kits, transferências, fiscal, visual definitivo; **colocar no ar por último**                             | —                                                                 |
+| Depois            | 9 pedidos de compra, 10 administração, 11 caixa, 12 clientes, 13 kits, 14 transferências, 15 NFC-e, 16 visual; **17 colocar no ar** | roteiro e critérios em `docs/projeto/PLANO.md`                    |
 
 ---
 
 ## 8. Riscos acompanhados
 
-| Risco                             | Mitigação                                                                            |
-| --------------------------------- | ------------------------------------------------------------------------------------ |
-| Estoque inconsistente             | transação única, travas ordenadas, idempotência, conferência, testes de concorrência |
-| Excesso de SKUs                   | produto + variações, grade, edição em massa, importação                              |
-| Catálogo de aparelhos confuso     | lista curada com apelidos e carga inicial                                            |
-| Código de barras ausente/repetido | vários códigos por SKU, código interno, etiquetas, escolha em caso de ambiguidade    |
-| Obrigação fiscal (NFC-e)          | campos previstos; integração futura com serviço de emissão                           |
-| Dependência de internet           | aceita (decisão 8); modo offline só se virar necessidade                             |
-| Perda de dados                    | backup diário automático com restauração testada                                     |
-| LGPD                              | coleta mínima, controle de acesso, auditoria                                         |
+| Risco                             | Mitigação                                                                                                                      |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Estoque inconsistente             | transação única, travas ordenadas, idempotência (vendas e devoluções; entradas na Fase 9), conferência, testes de concorrência |
+| Excesso de SKUs                   | produto + variações, grade, edição em massa, importação                                                                        |
+| Catálogo de aparelhos confuso     | lista curada com apelidos e carga inicial                                                                                      |
+| Código de barras ausente/repetido | vários códigos por SKU, código interno, etiquetas, escolha em caso de ambiguidade                                              |
+| Obrigação fiscal (NFC-e)          | só o NCM no modelo hoje; campos fiscais e serviço de emissão na Fase 15                                                        |
+| Dependência de internet           | aceita (decisão 8); modo offline só se virar necessidade                                                                       |
+| Perda de dados                    | **planejado** para a Fase 17: backup diário automático com restauração testada (ainda não existe)                              |
+| LGPD                              | coleta mínima, controle de acesso, auditoria                                                                                   |
 
 ---
 
@@ -491,6 +498,19 @@ A matriz vive em `packages/shared/src/permissoes.ts`. O limite de desconto do ve
 - 2026-12-14 — "Etiqueta desatualizada" é por loja (cada loja tem a sua gôndola) e calculada do
   histórico de impressões (ET3), sem marcar nada no produto; a lista de impressão fica no
   navegador, por usuário e loja, como o carrinho do caixa.
+- 2026-12-17 — Auditoria das Fases 0–8 pelos agentes de especificação, revisão e QA, antes da
+  Fase 9 (relatórios em `docs/especificacao/`, `docs/revisoes/` e `docs/qa/`). O andamento passa a
+  ser registrado em `docs/projeto/` (painel, plano, tarefas, decisões D001–D005, bugs).
+- 2026-12-17 — Correções da auditoria antes da Fase 9 (D004) e telas de administração como Fase
+  10 (D005): o roteiro passa a ter 18 fases, com colocar no ar na 17.
+- 2026-12-17 — A entrada segue a regra do custo: o vendedor consulta a lista e a nota (para o
+  atalho das etiquetas), mas `valorTotal`, `custoUnitario` e `total` vêm vazios (`null`).
+- 2026-12-17 — Planilhas CSV: texto que começa com `=`, `+`, `-`, `@`, tab ou CR sai com `'` na
+  frente, para o Excel não executar como fórmula; números continuam números.
+- 2026-12-17 — Erro inesperado de banco vai para o log só com o SQL e o código e a mensagem do
+  Postgres, sem os valores da consulta (dados pessoais).
+- 2026-12-17 — Documentação da API (`/api/docs`) desligada por padrão em produção e ligada fora
+  dela; `DOCS_HABILITADA` explícita vale nos dois casos.
 
 ---
 
@@ -820,3 +840,39 @@ Limitações conhecidas:
   etiqueta.
 - Os pendentes percorrem todo o histórico de impressões da loja (rápido para o volume de uma
   loja; com muitos anos de histórico pode precisar de uma tabela de "última etiqueta").
+
+### Correções da auditoria (2026-12-17, branch `correcoes-auditoria`)
+
+Auditoria das Fases 0–8 antes da Fase 9: documentação fiel com ressalvas, código aprovado com
+ressalvas, testes aptos para seguir e não aptos para produção (o esperado antes da Fase 17).
+Nenhum achado crítico. Corrigido nesta etapa (bugs em `docs/projeto/BUGS.md`):
+
+- O vendedor não vê mais o custo nas entradas (lista, nota e tela); o atalho "Imprimir
+  etiquetas" continua (B002).
+- Planilhas CSV sem fórmula (B004).
+- Troca de senha com limite de tentativas, como o login (B005).
+- Log de erro de banco sem os valores da consulta (B006).
+- Mínimo, máximo e local de um item, editados um a um, vão para a auditoria, como a edição em
+  massa (B007).
+- Venda reenviada ao mesmo tempo com vale ou autorização devolve a venda já gravada em vez de
+  erro (B008).
+- `/api/docs` desligado por padrão em produção; `DATABASE_POOL_MAX` no `.env.example`.
+- Documentação: regras A4, A8–A11, E8–E10, V2 e V8, K1, decisão 7, riscos e roteiro.
+
+Testes novos (343 no total, eram 307; E2E 8, eram 7):
+
+- Inventário de rotas: as 105 rotas conferidas contra a matriz do §6; rota nova sem permissão ou
+  fora da tabela faz o teste falhar (A1).
+- Corridas: cancelar a devolução × vender com o vale; cancelar a venda × devolver dela; cancelar
+  ao mesmo tempo a mesma entrada, saída, venda ou devolução; venda repetida com vale e com
+  autorização. Cada teste foi conferido tirando a trava correspondente (numa cópia do código):
+  sem a trava, ele falha.
+- Gatilhos de devoluções e de vales; limite de tentativas na liberação do gerente; importação com
+  SKU e código de outra empresa e importações simultâneas; validação do ambiente na partida.
+- E2E com o perfil vendedor (entradas sem custo, atalho das etiquetas).
+- CI: job `e2e` (PostgreSQL 18 como serviço, migração, seed e credenciais fictícias, Chromium,
+  relatório como artefato quando falha), `pnpm audit --prod --audit-level high`, token só de
+  leitura e cancelamento de execução antiga do mesmo PR.
+
+Ficam para depois: entrada sem chave de idempotência (B003, Fase 9) e importações simultâneas que
+podem duplicar produto (B009, Baixa, antes da Fase 17).

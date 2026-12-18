@@ -5,6 +5,15 @@ on:
     branches: [main]
   pull_request:
 
+# Nenhum passo publica nada: o token só lê o repositório.
+permissions:
+  contents: read
+
+# Um push novo no mesmo PR cancela a verificação anterior; na main, cada commit tem a sua.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
   verificar:
     runs-on: ubuntu-latest
@@ -20,6 +29,96 @@ jobs:
       - run: pnpm lint
       - run: pnpm format:check
       - run: pnpm typecheck
+      # Dependências de produção sem vulnerabilidade alta ou crítica conhecida.
+      - run: pnpm audit --prod --audit-level high
       # Os testes de integração sobem um PostgreSQL 18 real via Testcontainers (Docker do runner).
       - run: pnpm test
       - run: pnpm build
+
+  # Fluxos no navegador (Playwright + Chromium) contra a API e a interface no ar, como no
+  # desenvolvimento: API compilada na 3000, interface pelo Vite na 5173 (proxy /api).
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18-alpine
+        # Banco descartável deste job: credenciais fictícias, nenhum secret.
+        env:
+          POSTGRES_USER: loja
+          POSTGRES_PASSWORD: loja
+          POSTGRES_DB: loja
+          TZ: UTC
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U loja -d loja"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      NODE_ENV: development
+      DATABASE_URL: postgres://loja:loja@localhost:5432/loja
+      PORTA: '3000'
+      COOKIE_SEGURO: 'false'
+      DOCS_HABILITADA: 'false'
+      # A suíte faz um login por teste (e dois no do vendedor): o padrão de 10 por minuto trava.
+      LOGIN_LIMITE_POR_MINUTO: '100'
+      # Carga inicial (pnpm db:seed) e o administrador que o E2E usa: dados fictícios.
+      SEED_EMPRESA_NOME: Loja E2E
+      SEED_LOJA_NOME: Loja Principal
+      SEED_ADMIN_NOME: Administrador E2E
+      SEED_ADMIN_EMAIL: admin@e2e.local
+      SEED_ADMIN_SENHA: senha-ficticia-do-ci
+      E2E_EMAIL: admin@e2e.local
+      E2E_SENHA: senha-ficticia-do-ci
+      E2E_URL: http://localhost:5173
+      # Chromium baixado pelo Playwright (no desenvolvimento, o Google Chrome da máquina).
+      E2E_CANAL: chromium
+      # Fuso da loja: o navegador e a API calculam "hoje" como na máquina de desenvolvimento.
+      TZ: America/Sao_Paulo
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Compila o pacote compartilhado e a API
+        run: |
+          pnpm --filter @loja/shared build
+          pnpm --filter @loja/api build
+      - name: Migrações e carga inicial
+        run: |
+          pnpm db:migrate
+          pnpm db:seed
+      - name: Instala o Chromium do Playwright
+        run: pnpm --filter @loja/web exec playwright install --with-deps chromium
+      - name: Sobe a API e a interface
+        run: |
+          nohup node apps/api/dist/main.js > api.log 2>&1 &
+          nohup pnpm --filter @loja/web exec vite --port 5173 --strictPort > web.log 2>&1 &
+          for url in http://localhost:3000/api/v1/saude http://localhost:5173/; do
+            for _ in $(seq 1 60); do
+              curl -sf -o /dev/null "$url" && break
+              sleep 1
+            done
+            if ! curl -sf -o /dev/null "$url"; then
+              echo "Sem resposta de $url em 60 s."
+              cat api.log web.log
+              exit 1
+            fi
+          done
+      - run: pnpm e2e
+      - name: Guarda o relatório do Playwright e os logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-relatorio
+          path: |
+            apps/web/playwright-report/
+            apps/web/test-results/
+            api.log
+            web.log
+          retention-days: 7

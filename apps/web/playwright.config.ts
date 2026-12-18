@@ -2,6 +2,7 @@ import { defineConfig } from '@playwright/test';
 
 // O teste de ponta a ponta usa o ambiente de desenvolvimento já rodando (pnpm db:up,
 // pnpm db:migrate, pnpm db:seed e pnpm dev). Credenciais: E2E_EMAIL/E2E_SENHA ou as do seed.
+// No CI, o job `e2e` de .github/workflows/ci.yml sobe banco, API e interface com dados fictícios.
 try {
   process.loadEnvFile('../../.env');
 } catch {
@@ -13,7 +14,9 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 10_000 },
   fullyParallel: false,
-  reporter: [['list']],
+  // No CI: test.only esquecido falha a execução, e o relatório HTML vira artefato quando falha.
+  forbidOnly: !!process.env.CI,
+  reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : [['list']],
   use: {
     baseURL: process.env.E2E_URL ?? 'http://localhost:5173',
     // Usa o Google Chrome instalado na máquina (não precisa baixar navegador).

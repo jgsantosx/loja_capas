@@ -29,6 +29,7 @@ import {
   variacoes,
   vendas,
 } from '../../db/schema/index.js';
+import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import { EmpresaService } from '../organizacao/empresa.service.js';
 import { exigirLoja, podeVerCusto, refsVariacoes, validarVariacoes } from './comum.js';
 import {
@@ -103,6 +104,7 @@ export class EstoqueService {
   constructor(
     @Inject(BANCO) private readonly banco: Banco,
     private readonly empresa: EmpresaService,
+    private readonly auditoria: AuditoriaService,
   ) {}
 
   /**
@@ -333,26 +335,34 @@ export class EstoqueService {
     };
   }
 
-  /** Mínimo, máximo e localização do SKU na loja ativa. Não mexe no saldo. */
+  /**
+   * Mínimo, máximo e localização do SKU na loja ativa. Não mexe no saldo. Se algo mudou, registra
+   * na auditoria no mesmo formato da edição em massa (`estoque_minimo_maximo`), com a localização.
+   */
   async atualizar(
     ctx: Contexto,
     variacaoId: string,
     dados: AtualizarEstoque,
   ): Promise<{ variacao: VariacaoRefDto; lojas: SaldoLojaDto[] }> {
     const lojaId = exigirLoja(ctx);
-    await validarVariacoes(this.banco, ctx.empresaId, [variacaoId], false);
+    const validadas = await validarVariacoes(this.banco, ctx.empresaId, [variacaoId], false);
     await this.banco.transaction(async (tx) => {
       await tx
         .insert(estoques)
         .values({ empresaId: ctx.empresaId, lojaId, variacaoId })
         .onConflictDoNothing();
       const [atual] = await tx
-        .select({ minimo: estoques.minimo, maximo: estoques.maximo })
+        .select({
+          minimo: estoques.minimo,
+          maximo: estoques.maximo,
+          localizacao: estoques.localizacao,
+        })
         .from(estoques)
         .where(and(eq(estoques.lojaId, lojaId), eq(estoques.variacaoId, variacaoId)))
         .for('update');
       const minimo = dados.minimo !== undefined ? dados.minimo : atual!.minimo;
       const maximo = dados.maximo !== undefined ? dados.maximo : atual!.maximo;
+      const localizacao = dados.localizacao !== undefined ? dados.localizacao : atual!.localizacao;
       if (maximo !== null && maximo < (minimo ?? 0)) {
         throw new ErroRegraNegocio(
           'MAXIMO_MENOR_QUE_MINIMO',
@@ -361,12 +371,28 @@ export class EstoqueService {
       }
       await tx
         .update(estoques)
-        .set({
-          minimo,
-          maximo,
-          ...(dados.localizacao !== undefined ? { localizacao: dados.localizacao } : {}),
-        })
+        .set({ minimo, maximo, localizacao })
         .where(and(eq(estoques.lojaId, lojaId), eq(estoques.variacaoId, variacaoId)));
+      const mudou =
+        minimo !== atual!.minimo || maximo !== atual!.maximo || localizacao !== atual!.localizacao;
+      if (!mudou) return;
+      const sku = validadas.get(variacaoId)!.sku;
+      await this.auditoria.registrar(tx, ctx, {
+        entidade: 'estoque_minimo_maximo',
+        entidadeId: lojaId,
+        acao: 'ATUALIZAR',
+        antes: {
+          itens: [
+            {
+              sku,
+              minimo: atual!.minimo,
+              maximo: atual!.maximo,
+              localizacao: atual!.localizacao,
+            },
+          ],
+        },
+        depois: { itens: [{ sku, minimo, maximo, localizacao }] },
+      });
     });
     return this.saldos(ctx, variacaoId);
   }

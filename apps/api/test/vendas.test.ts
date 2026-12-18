@@ -541,6 +541,42 @@ describe('idempotência (V2)', () => {
     );
     expect(rows[0]!.n).toBe(1);
   });
+
+  it('a mesma venda com autorização do gerente, reenviada ao mesmo tempo, devolve a venda já gravada e usa a autorização uma vez', async () => {
+    const [v] = await novoProduto(10);
+    const aut = await autorizar(comoVendedor, ['DESCONTO']);
+    expect(aut.status, JSON.stringify(aut.body)).toBe(201);
+    // 20% de desconto: acima do limite do vendedor, só com a liberação.
+    const corpo = {
+      ...pedido([{ variacaoId: v!, quantidade: 1 }], { descontoGeral: 998 }),
+      autorizacaoId: aut.body.id,
+    };
+    // A tela reenvia com a mesma chave quando a resposta não chega (proxy, conexão caiu).
+    const respostas = await Promise.all(
+      Array.from({ length: 4 }, () => vender(comoVendedor, corpo)),
+    );
+
+    for (const r of respostas) expect(r.status, JSON.stringify(r.body)).toBe(201);
+    expect(new Set(respostas.map((r) => r.body.id)).size).toBe(1);
+    const vendaId = respostas[0]!.body.id as string;
+    expect(respostas[0]!.body.descontoAutorizadoPor.id).toBe(pessoa.gerente.id);
+    const { rows } = await amb.banco.execute<{ n: number }>(
+      sql`select count(*)::int as n from vendas where chave_idempotencia = ${corpo.chaveIdempotencia}`,
+    );
+    expect(rows[0]!.n).toBe(1);
+    expect(await saldo(v!)).toBe(9);
+    const usos = await amb.banco.execute<{ venda_id: string; usada: boolean }>(
+      sql`select venda_id, usada_em is not null as usada from autorizacoes where id = ${aut.body.id}`,
+    );
+    expect(usos.rows).toEqual([{ venda_id: vendaId, usada: true }]);
+    // Usada uma vez: outra venda com ela é recusada.
+    const outra = await vender(comoVendedor, {
+      ...pedido([{ variacaoId: v!, quantidade: 1 }], { descontoGeral: 998 }),
+      autorizacaoId: aut.body.id,
+    });
+    expect(outra.status).toBe(422);
+    expect(outra.body.erro.codigo).toBe('AUTORIZACAO_INVALIDA');
+  });
 });
 
 describe('saldo insuficiente (E4)', () => {
@@ -651,6 +687,42 @@ describe('cancelamento (V6)', () => {
       .send({ motivo: 'De novo' });
     expect(denovo.status).toBe(409);
     expect(denovo.body.erro.codigo).toBe('JA_CANCELADA');
+  });
+
+  it('dois cancelamentos da mesma venda ao mesmo tempo: um vence e o estorno não se repete (L7)', async () => {
+    const [v] = await novoProduto(10);
+    const vendas = await Promise.all(
+      Array.from({ length: 3 }, () =>
+        vender(comoVendedor, pedido([{ variacaoId: v!, quantidade: 2 }])),
+      ),
+    );
+    for (const r of vendas) expect(r.status, JSON.stringify(r.body)).toBe(201);
+    expect(await saldo(v!)).toBe(4);
+    const ids = vendas.map((r) => r.body.id as string);
+
+    // Gerente e administrador cancelam cada venda no mesmo instante.
+    const respostas = await Promise.all(
+      ids.flatMap((vendaId) =>
+        [comoGerente, comoAdmin].map((a) =>
+          a.post(`${API}/vendas/${vendaId}/cancelar`).send({ motivo: 'Cancelamento duplo' }),
+        ),
+      ),
+    );
+    ids.forEach((vendaId, k) => {
+      const par = respostas.slice(2 * k, 2 * k + 2);
+      const resumo = `venda ${vendaId}: ${par.map((r) => `${r.status} ${JSON.stringify(r.body.erro ?? r.body.status)}`).join(' | ')}`;
+      expect(par.map((r) => r.status).sort(), resumo).toEqual([200, 409]);
+      expect(par.find((r) => r.status === 409)!.body.erro.codigo, resumo).toBe('JA_CANCELADA');
+    });
+
+    // Cada baixa tem exatamente um estorno; o saldo voltou uma vez só.
+    const { rows } = await amb.banco.execute<{ baixas: number; estornos: number }>(sql`
+      select count(*) filter (where tipo = 'VENDA')::int as baixas,
+             count(*) filter (where tipo = 'ESTORNO')::int as estornos
+        from movimentacoes where origem_tipo = 'VENDA' and origem_id in ${ids}`);
+    expect(rows[0]).toEqual({ baixas: 3, estornos: 3 });
+    expect(await saldo(v!)).toBe(10);
+    expect((await comoGerente.get(`${API}/estoque/conferencia`)).body.divergencias).toEqual([]);
   });
 
   it('vendedor cancela com a autorização do gerente', async () => {

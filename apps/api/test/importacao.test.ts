@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   API,
@@ -331,6 +332,201 @@ describe('importação de planilha (carga inicial)', () => {
       .post(`${API}/importacoes/simular`)
       .send({ linhas: Array.from({ length: 5001 }, (_, i) => ({ linha: i + 2, sku: 'X' })) });
     expect(grande.status).toBe(400);
+  });
+
+  describe('outra empresa e importações ao mesmo tempo (A2, E)', () => {
+    let comoOutra: Agente;
+    let outraEmpresaId = '';
+
+    beforeAll(async () => {
+      const outra = await criarEmpresa(amb.banco, { nome: 'Outra Importadora' });
+      outraEmpresaId = outra.empresaId;
+      const gerente = await criarUsuario(amb.banco, {
+        empresaId: outra.empresaId,
+        papel: 'GERENTE',
+        lojaIds: outra.lojaIds,
+      });
+      comoOutra = await amb.logar(gerente.email);
+    });
+
+    const importarComo = (agente: Agente, linhas: Record<string, unknown>[], arquivo: string) =>
+      agente.post(`${API}/importacoes`).send({ arquivo, linhas });
+
+    it('SKU e código de barras iguais aos de outra empresa: cria o item dela e não toca no daqui', async () => {
+      const CODIGO = '7891000000011';
+      const item = {
+        produto: 'Capinha Isolada',
+        categoria: 'Capinhas',
+        modelos: 'iPhone 13',
+        cor: 'Preto',
+        sku: 'ISO-0001',
+        codigoBarras: CODIGO,
+        precoVenda: '49,90',
+        custo: '20',
+        quantidade: 5,
+      };
+      const daqui = await importar(planilha(item));
+      expect(daqui.status, JSON.stringify(daqui.body)).toBe(201);
+      const idDaqui = linha(daqui.body, 2).variacaoId!;
+      const fotografia = async () => ({
+        variacao: (await comoGerente.get(`${API}/variacoes/${idDaqui}`)).body,
+        estoque: (await comoGerente.get(`${API}/estoque/variacoes/${idDaqui}`)).body,
+        extrato: (await comoGerente.get(`${API}/estoque/variacoes/${idDaqui}/movimentacoes`)).body,
+      });
+      const antes = await fotografia();
+      expect(antes.variacao).toMatchObject({ sku: 'ISO-0001', estoque: { quantidade: 5 } });
+
+      // Na outra empresa, o SKU ou o código sozinhos não acham o item daqui.
+      const soChaves = await simular(
+        planilha({ sku: 'ISO-0001', quantidade: 9 }, { codigoBarras: CODIGO, quantidade: 9 }),
+        comoOutra,
+      );
+      for (const n of [2, 3]) {
+        expect(linha(soChaves, n)).toMatchObject({
+          situacao: 'ERRO',
+          produto: null,
+          sku: null,
+          variacaoId: null,
+          estoqueAtual: 0,
+        });
+        expect(linha(soChaves, n).erros).toContain('Informe o nome do produto.');
+      }
+
+      // Com os dados do produto, ela cadastra o seu, com o mesmo SKU e o mesmo código.
+      const dela = await importarComo(
+        comoOutra,
+        planilha({ ...item, precoVenda: '59,90', custo: '30', quantidade: 7 }),
+        'outra.xlsx',
+      );
+      expect(dela.status, JSON.stringify(dela.body)).toBe(201);
+      const idDela = linha(dela.body, 2).variacaoId!;
+      expect(linha(dela.body, 2)).toMatchObject({ situacao: 'PRODUTO_NOVO', sku: 'ISO-0001' });
+      expect(idDela).not.toBe(idDaqui);
+      const detalheDela = (await comoOutra.get(`${API}/variacoes/${idDela}`)).body;
+      expect(detalheDela).toMatchObject({
+        sku: 'ISO-0001',
+        precoVenda: 5990,
+        estoque: { quantidade: 7 },
+        codigosBarras: [expect.objectContaining({ codigo: CODIGO })],
+      });
+
+      // Recontagem pela chave, lá: acha o item dela (pelo SKU e pelo código), nunca o daqui.
+      const porSku = await importarComo(
+        comoOutra,
+        planilha({ sku: 'ISO-0001', quantidade: 9 }),
+        'outra-sku.xlsx',
+      );
+      expect(linha(porSku.body, 2)).toMatchObject({
+        situacao: 'EXISTENTE',
+        variacaoId: idDela,
+        estoqueAtual: 7,
+        estoqueNovo: 9,
+      });
+      const porCodigo = await importarComo(
+        comoOutra,
+        planilha({ codigoBarras: CODIGO, quantidade: 4 }),
+        'outra-codigo.xlsx',
+      );
+      expect(linha(porCodigo.body, 2)).toMatchObject({ situacao: 'EXISTENTE', variacaoId: idDela });
+      expect((await comoOutra.get(`${API}/variacoes/${idDela}`)).body.estoque.quantidade).toBe(4);
+
+      // O item daqui não mudou em nada, e cada empresa só enxerga o seu.
+      expect(await fotografia()).toEqual(antes);
+      expect((await comoOutra.get(`${API}/variacoes/${idDaqui}`)).status).toBe(404);
+      expect((await comoGerente.get(`${API}/variacoes/${idDela}`)).status).toBe(404);
+    });
+
+    it('duas importações da mesma planilha ao mesmo tempo não duplicam nada; a outra empresa importa a sua em paralelo', async () => {
+      const nome = 'Capinha Paralela';
+      const linhas = planilha(
+        {
+          produto: nome,
+          categoria: 'Capinhas',
+          modelos: 'iPhone 13',
+          cor: 'Preto',
+          precoVenda: '39,90',
+          custo: '10',
+          quantidade: 6,
+        },
+        {
+          produto: nome,
+          categoria: 'Capinhas',
+          modelos: 'iPhone 13',
+          cor: 'Azul',
+          precoVenda: '39,90',
+          custo: '10',
+          quantidade: 4,
+        },
+      );
+      const respostas = await Promise.all([
+        importar(linhas, 'paralela-1.xlsx'),
+        importar(linhas, 'paralela-2.xlsx'),
+        importarComo(comoOutra, linhas, 'paralela-outra.xlsx'),
+      ]);
+      const [a1, a2, b] = respostas;
+      const resumo = respostas
+        .map((r) => `${r.status} ${JSON.stringify(r.body.erro?.codigo ?? r.body.resumo)}`)
+        .join(' | ');
+
+      // A outra empresa não disputa nada com esta.
+      expect(b!.status, resumo).toBe(201);
+      expect(b!.body.resumo, resumo).toMatchObject({ produtosNovos: 1, variacoesNovas: 2 });
+
+      // Aqui, uma grava; a outra é recusada sem gravar nada ou, se chegou depois, acha tudo pronto.
+      const daqui = [a1!, a2!];
+      const gravou = daqui.filter((r) => r.status === 201 && r.body.resumo.variacoesNovas === 2);
+      expect(gravou, resumo).toHaveLength(1);
+      const segunda = daqui.find((r) => r !== gravou[0])!;
+      if (segunda.status === 201) {
+        expect(segunda.body.resumo, resumo).toMatchObject({
+          variacoesNovas: 0,
+          saldosAlterados: 0,
+        });
+        expect(segunda.body.inventario, resumo).toBeNull();
+      } else {
+        expect(segunda.status, resumo).toBe(409);
+        expect(segunda.body.erro.codigo, resumo).toBe('DUPLICIDADE');
+      }
+
+      // Um produto e dois SKUs por empresa, com os saldos da planilha; nada a mais.
+      const { rows } = await amb.banco.execute<{
+        empresa_id: string;
+        produtos: number;
+        variacoes: number;
+        unidades: number;
+        inventarios: number;
+      }>(sql`
+        select p.empresa_id,
+               count(distinct p.id)::int as produtos,
+               count(distinct v.id)::int as variacoes,
+               coalesce(sum(e.quantidade), 0)::int as unidades,
+               (select count(*)::int from inventarios i
+                 where i.empresa_id = p.empresa_id and i.descricao like '%(paralela-%') as inventarios
+          from produtos p
+          join variacoes v on v.produto_id = p.id
+          left join estoques e on e.variacao_id = v.id
+         where p.nome = ${nome}
+         group by p.empresa_id`);
+      expect(
+        rows.find((r) => r.empresa_id === empresa.empresaId),
+        resumo,
+      ).toMatchObject({
+        produtos: 1,
+        variacoes: 2,
+        unidades: 10,
+        inventarios: 1,
+      });
+      expect(
+        rows.find((r) => r.empresa_id === outraEmpresaId),
+        resumo,
+      ).toMatchObject({
+        produtos: 1,
+        variacoes: 2,
+        unidades: 10,
+        inventarios: 1,
+      });
+      expect((await comoGerente.get(`${API}/estoque/conferencia`)).body.divergencias).toEqual([]);
+    });
   });
 
   it('5.000 linhas dentro do limite de tempo e de tamanho', async () => {

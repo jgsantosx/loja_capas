@@ -101,6 +101,13 @@ export class VendasService {
       return await this.banco.transaction((tx) => this.gravar(tx, ctx, dados));
     } catch (e) {
       if (e instanceof VendaJaGravada) return (await this.porChave(ctx, dados.chaveIdempotencia))!;
+      // A requisição repetida pode esbarrar numa regra antes de chegar à chave: esperou a trava do
+      // vale ou da autorização, e a outra, ao gravar, usou o saldo do vale ou a autorização.
+      // Se a venda desta chave já existe, a resposta é ela, não o erro (V2).
+      if (e instanceof ErroAplicacao) {
+        const gravada = await this.porChave(ctx, dados.chaveIdempotencia);
+        if (gravada) return gravada;
+      }
       throw e;
     }
   }

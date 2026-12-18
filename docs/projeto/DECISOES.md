@@ -77,3 +77,24 @@ mudam o sistema também são consolidadas em `docs/arquitetura.md` §9 no fecham
 - **Impacto:** renumeração do roteiro em `PLANO.md`. Os relatórios da auditoria de 2026-12-17 usam
   a numeração antiga (caixa 10 … colocar no ar 16).
 - **Aprovado por:** usuário ("pode continuar", em resposta à proposta de 2026-12-17).
+
+## D006 — Especificação de Pedidos de compra aprovada
+
+- **Data:** 2026-12-18
+- **Contexto:** T001 gerou `docs/especificacao/pedidos-de-compra.md` v0.1 com as 8 respostas de
+  descoberta do usuário; o conflito entre "o vendedor recebe sem ver custo" e as regras C1 (custo
+  médio) e E7 (entrada imutável) pedia uma escolha.
+- **Alternativas (custo do recebimento do vendedor):** A) custo do pedido sem conferência; B) duas
+  etapas, estoque só depois do gerente; C) entra na hora pelo custo combinado, marcada "custo a
+  conferir", e o gerente confere ou corrige por substituição; D) vendedor digita o custo; E) tipo
+  novo de movimentação "ajuste de custo".
+- **Decisão:** C. Custo combinado obrigatório para enviar; pedido enviado não ganha item nem
+  quantidade. Demais propostas aprovadas como estão: regra nova E11 (correção de custo por
+  substituição, para qualquer entrada confirmada), exceção à E8 no recebimento, gatilho que reforça
+  a E7, chave obrigatória e aviso de NF repetida em `POST entradas` (fecha o B003), permissões
+  `compras.gerenciar` e `compras.receber`, falta por item, cancelamento só sem recebimento.
+- **Motivo:** C é a única que atende às 8 respostas juntas sem mexer no núcleo do estoque; a
+  mercadoria fica vendável na hora.
+- **Impacto:** o custo médio fica provisório até a conferência; vendas desse intervalo ficam com o
+  custo combinado. Mitigação: contador "custos a conferir" no menu.
+- **Aprovado por:** usuário (respostas de 2026-12-18 na T002).

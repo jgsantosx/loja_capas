@@ -11,10 +11,26 @@ export function nomeDeArquivo(texto: string): string {
     .toLowerCase();
 }
 
+/** Começo de célula que o Excel e o LibreOffice leem como fórmula (injeção de fórmula em CSV). */
+const INICIO_DE_FORMULA = /^[=+\-@\t\r]/;
+/** Número no formato da planilha ("12", "-12,50"), como `valorPlanilha` gera: não é fórmula. */
+const NUMERO_PLANILHA = /^-?\d+(,\d+)?$/;
+
+/**
+ * Texto da célula. Texto que começa com `=`, `+`, `-`, `@`, tab ou CR ganha um `'` na frente,
+ * para o Excel mostrar o texto em vez de executar a fórmula (ex.: um nome `=HYPERLINK(…)`).
+ * Números (inclusive os de `valorPlanilha`, como "-12,50") continuam números.
+ */
+function textoCelula(v: Celula): string {
+  if (v === null) return '';
+  if (typeof v === 'number') return String(v);
+  return INICIO_DE_FORMULA.test(v) && !NUMERO_PLANILHA.test(v) ? `'${v}` : v;
+}
+
 /** Conteúdo CSV com ";" e marca de UTF-8, que o Excel em português abre direto com acentos. */
 export function textoCsv(linhas: Celula[][]): string {
   const campo = (v: Celula) => {
-    const texto = v === null ? '' : String(v);
+    const texto = textoCelula(v);
     return /[";\r\n]/.test(texto) ? `"${texto.replace(/"/g, '""')}"` : texto;
   };
   return (
